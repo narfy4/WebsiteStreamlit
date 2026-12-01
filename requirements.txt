@@ -8,3 +8,5 @@ Pillow>=10.0
 astropy>=6.0
 sep>=1.2
 requests>=2.31
+
+psycopg[binary]>=3.1
