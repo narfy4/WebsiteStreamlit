@@ -24,13 +24,15 @@ def _show_query_table(frame, key, table_for_row):
         use_container_width=True, hide_index=True,
         on_select="rerun", selection_mode="single-cell", key=key)
     if event.selection.cells:
-        selected_cell = tuple(event.selection.cells[0])
+        cell = event.selection.cells[0]
+        selected_cell = (cell.get("row"), cell.get("column")) if isinstance(cell, dict) else tuple(cell)
         selection_state_key = f"_handled_table_selection_{key}"
         if st.session_state.get(selection_state_key) == selected_cell:
             return
         st.session_state[selection_state_key] = selected_cell
-        row_index, column_index = selected_cell
-        target = table_for_row(frame.iloc[row_index], frame.columns[column_index])
+        row_index, column = selected_cell
+        column_name = column if isinstance(column, str) else frame.columns[column]
+        target = table_for_row(frame.iloc[row_index], column_name)
         if target:
             table, keys = target
             st.session_state["detail"] = (table, keys)
