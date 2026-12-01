@@ -86,7 +86,8 @@ Flask-Bcrypt password hashes. Existing usernames, email addresses, and
 password hashes are reused; registration does not recreate or reset accounts.
 Browsing the astronomy database remains public, while uploading images requires
 a signed-in account, matching the original Flask upload-route access rule.
-No user-table schema changes or migrations are performed.
+Signed-in users can sign out from the Login page. No user-table schema changes
+or migrations are performed.
 
 ## Features
 
