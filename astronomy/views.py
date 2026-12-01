@@ -23,7 +23,7 @@ def _label(c):
 def _image_path(root, file_path):
     if not file_path: return None
     name=Path(str(file_path)).name
-    base=Path(root).resolve().parent
+    base=Path(root).resolve()
     if str(file_path).startswith("uploaded_star_images/"):
         return base/"datasets"/"uploaded_star_images"/name
     return base/"datasets"/"star_images"/name
@@ -182,63 +182,116 @@ def render_star_detail(conn):
 
 def render_upload(conn, root):
     st.title("Upload Star Image")
-    st.write("Contribute an astronomical image to the reference collection. Select an existing star and provide image metadata.")
+    st.write("Upload an astronomical image, associate it with a catalog star, and run automated source identification.")
+
     with conn.cursor() as cur:
-        cur.execute("SELECT star_id,name,hyg_id FROM star WHERE name IS NOT NULL ORDER BY name LIMIT 5000")
+        cur.execute("""
+            SELECT star_id,name,hyg_id FROM star
+            WHERE name IS NOT NULL ORDER BY name LIMIT 5000
+        """)
         stars=cur.fetchall()
     if not stars:
-        st.warning("No named stars are available."); return
-    selected=st.selectbox("Search the Star Catalog",stars,format_func=lambda r:f"{r[1]} (HYG {r[2]})")
-    uploaded=st.file_uploader("Choose an astronomical image",type=["png","jpg","jpeg","gif","webp","fits","fit"])
-    a,b,c=st.columns(3)
-    ra=a.number_input("Center Right Ascension (degrees)",min_value=0.0,max_value=359.999999,value=0.0,format="%.6f")
-    dec=b.number_input("Center Declination (degrees)",min_value=-90.0,max_value=90.0,value=0.0,format="%.6f")
-    fov=c.number_input("Field of View (degrees)",min_value=0.0001,value=0.1,format="%.4f")
-    st.caption("FITS images can provide celestial coordinates through their WCS header. Raster images require approximate center coordinates and field of view.")
+        st.warning("No named stars are available.")
+        return
+
+    selected=st.selectbox(
+        "Search the Star Catalog", stars,
+        format_func=lambda r:f"{r[1]} (HYG {r[2]})"
+    )
+    uploaded=st.file_uploader(
+        "Choose an astronomical image",
+        type=["png","jpg","jpeg","gif","webp","fits","fit","fts"]
+    )
+
+    provide_hints=st.checkbox(
+        "I know the approximate sky position and field of view (useful for JPG/PNG)",
+        value=False
+    )
+    ra=dec=fov=None
+    if provide_hints:
+        a,b,c=st.columns(3)
+        ra=a.number_input("Center Right Ascension (degrees)",min_value=0.0,max_value=359.999999,value=0.0,format="%.6f")
+        dec=b.number_input("Center Declination (degrees)",min_value=-90.0,max_value=90.0,value=0.0,format="%.6f")
+        fov=c.number_input("Field of View (degrees)",min_value=0.0001,value=0.1,format="%.4f")
+    st.caption("FITS files with celestial WCS are identified directly. Raster images (JPG/PNG/etc.) are plate-solved through Astrometry.net and require ASTROMETRY_API_KEY in your .env file.")
+
     if uploaded and st.button("Upload and Identify Image",type="primary"):
+        target=None
         try:
             payload=uploaded.getvalue()
-            if not payload or len(payload)>10*1024*1024: raise ValueError("Image must be non-empty and no larger than 10 MB.")
+            if not payload or len(payload)>10*1024*1024:
+                raise ValueError("Image must be non-empty and no larger than 10 MB.")
+
             ext=Path(uploaded.name).suffix.lower()
-            import uuid
             safe_name=Path(uploaded.name).name.replace(" ","_")
             filename=f"{uuid.uuid4().hex}_{safe_name}"
-            upload_dir=Path(root).resolve().parent/"datasets"/"uploaded_star_images"
+            upload_dir=Path(root).resolve()/"datasets"/"uploaded_star_images"
             upload_dir.mkdir(parents=True,exist_ok=True)
             target=upload_dir/filename
             target.write_bytes(payload)
             rel=f"uploaded_star_images/{filename}"
+
+            center_ra,center_dec,field=ra,dec,fov
+            if ext in (".fits",".fit",".fts"):
+                center_ra,center_dec,field=fits_center_and_fov(target)
+            else:
+                from PIL import Image
+                with Image.open(io.BytesIO(payload)) as image:
+                    image.verify()
+
             try:
-                center_ra,center_dec,field=ra,dec,fov
-                if ext in (".fits",".fit"):
-                    from astropy.io import fits
-                    from astropy.wcs import WCS
-                    with fits.open(io.BytesIO(payload),memmap=False) as hdul:
-                        hdu=next((h for h in hdul if h.data is not None and h.data.ndim==2),None)
-                        if hdu is None: raise ValueError("No 2D image found in FITS file.")
-                        wcs=WCS(hdu.header).celestial
-                        if not wcs.has_celestial: raise ValueError("FITS file has no celestial WCS.")
-                        h,w=hdu.data.shape
-                        sky=wcs.pixel_to_world((w-1)/2,(h-1)/2)
-                        center_ra=float(sky.ra.deg); center_dec=float(sky.dec.deg)
-                        from astropy.wcs.utils import proj_plane_pixel_scales
-                        import numpy as np
-                        scale=np.asarray(proj_plane_pixel_scales(wcs))*np.array([w,h])
-                        field=float(max(scale))
-                else:
-                    from PIL import Image
-                    Image.open(io.BytesIO(payload)).verify()
                 with conn.cursor() as cur:
-                    cur.execute("""INSERT INTO image(file_path,center_right_ascension,center_declination,field_of_view,star_id)
-                                   VALUES(%s,%s,%s,%s,%s) RETURNING image_id""",
-                                (rel,center_ra,center_dec,field,selected[0]))
+                    cur.execute("""
+                        INSERT INTO image
+                            (file_path,center_right_ascension,center_declination,field_of_view,star_id)
+                        VALUES (%s,%s,%s,%s,%s)
+                        RETURNING image_id
+                    """,(rel,center_ra,center_dec,field,selected[0]))
                     image_id=cur.fetchone()[0]
                 conn.commit()
-                st.success(f"Image saved as image #{image_id}.")
-                st.warning("The image record is saved. Automated plate-solving and identification are not yet ported in this Streamlit build; this upload is not reported as identified.")
             except Exception:
                 conn.rollback()
-                target.unlink(missing_ok=True)
                 raise
+
+            st.success(f"Image saved as image #{image_id}.")
+            try:
+                with st.spinner("Detecting sources and matching them against the HYG star catalog..."):
+                    result=identify_image(
+                        conn,
+                        target,
+                        image_id=image_id,
+                        center_ra=center_ra,
+                        center_dec=center_dec,
+                        field_of_view=field,
+                    )
+                st.success(
+                    f"Identification complete: {result['detected_sources']:,} sources detected; "
+                    f"{result['matched_stars']:,} catalog stars matched and saved."
+                )
+                if result.get("plate_solution"):
+                    st.caption(
+                        f"Astrometry.net job #{result['plate_solution']['job_id']} "
+                        f"(submission #{result['plate_solution']['submission_id']})."
+                    )
+                if result["matches"]:
+                    match_rows=[{
+                        "Star":m["name"] or f"Star ID {m['star_id']}",
+                        "Star ID":m["star_id"],
+                        "Separation (arcsec)":round(m["separation"],3),
+                        "Confidence score":round(max(0.0,1.0-m["separation"]/10.0),3),
+                        "Pixel X":round(m["x_position"],2),
+                        "Pixel Y":round(m["y_position"],2),
+                        "Detected RA":round(m["detected_ra"],6),
+                        "Detected Dec":round(m["detected_dec"],6),
+                    } for m in result["matches"]]
+                    st.dataframe(pd.DataFrame(match_rows),use_container_width=True,hide_index=True)
+                else:
+                    st.info("No catalog stars matched within 10 arcseconds. The uploaded image is still saved.")
+            except Exception as identification_error:
+                st.warning(
+                    f"Image #{image_id} was saved, but automatic identification did not complete: "
+                    f"{identification_error}"
+                )
+                st.caption("You can retry identification after checking the image's WCS or Astrometry.net API configuration.")
         except Exception as e:
             st.error(str(e))
