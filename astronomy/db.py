@@ -85,18 +85,23 @@ def table_counts(conn):
             counts[table]=cur.fetchone()[0]
     return counts
 
-def fetch_table(conn, table, search_col=None, search="", sort_col=None, direction="ASC", limit=50, offset=0):
+def fetch_table(conn, table, search_col=None, search="", sort_col=None, direction="ASC", limit=50, offset=0, sort_col2=None, direction2="ASC"):
     if table not in ALLOWED_TABLES: raise ValueError("Unknown table")
     cols=[r[0] for r in get_columns(conn,table)]
     if search_col not in cols: search_col=None
     if sort_col not in cols: sort_col=cols[0]
+    if sort_col2 not in cols: sort_col2=sort_col
     direction="DESC" if direction.upper()=="DESC" else "ASC"
+    direction2="DESC" if direction2.upper()=="DESC" else "ASC"
     query=sql.SQL("SELECT * FROM {}").format(sql.Identifier(table))
     params=[]
     if search and search_col:
         query += sql.SQL(" WHERE CAST({} AS TEXT) ILIKE %s").format(sql.Identifier(search_col))
         params.append(f"%{search}%")
-    query += sql.SQL(" ORDER BY {} {} LIMIT %s OFFSET %s").format(sql.Identifier(sort_col),sql.SQL(direction))
+    query += sql.SQL(" ORDER BY {} {}, {} {} LIMIT %s OFFSET %s").format(
+        sql.Identifier(sort_col), sql.SQL(direction),
+        sql.Identifier(sort_col2), sql.SQL(direction2)
+    )
     params.extend([limit,offset])
     with conn.cursor() as cur:
         cur.execute(query,params)
