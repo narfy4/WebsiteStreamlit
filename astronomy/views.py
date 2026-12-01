@@ -536,7 +536,7 @@ def render_star_detail(conn):
         relationship_targets["Star System"] = ("starsystem", [system[0]])
     if relationship_rows:
         relationship_event = st.dataframe(
-            _clickable_style(pd.DataFrame([relationship_rows]).applymap(lambda value: f"↗ {value}"), list(relationship_rows.keys())),
+            _clickable_style(pd.DataFrame([{key: f"↗ {value}" for key, value in relationship_rows.items()}]), list(relationship_rows.keys())),
             hide_index=True,
             use_container_width=True,
             on_select="rerun",
