@@ -94,7 +94,8 @@ try:
                 key="database_overview_tables",
             )
             if overview_event.selection.cells:
-                selected_cell = tuple(overview_event.selection.cells[0])
+                cell = overview_event.selection.cells[0]
+                selected_cell = (cell.get("row"), cell.get("column")) if isinstance(cell, dict) else tuple(cell)
                 selection_state_key = "_handled_table_selection_database_overview_tables"
                 if st.session_state.get(selection_state_key) != selected_cell:
                     st.session_state[selection_state_key] = selected_cell
