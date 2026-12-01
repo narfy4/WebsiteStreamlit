@@ -121,45 +121,54 @@ Sirius upload fixtures are also retained. New user uploads are stored under
 intentionally added. Existing database image records resolve by their original
 relative `file_path` values when the corresponding local files are present.
 
-## One-command setup and launch
+## Setup and launch
 
 The repository includes the Streamlit application, the astronomy backend, the
 reference FITS/PNG datasets, and the complete PostgreSQL backup at
 `database/astronomy_db.dump`.
 
-On a Windows 10/11 computer with Python 3.10+ and Windows Package Manager
-(`winget`) available, download the repository and run:
+Setup and application launch are separate scripts.
+
+### First-time setup
+
+On Windows 10/11 with Python 3.10+ and Windows Package Manager (`winget`)
+available, run:
 
 ```powershell
-py project.py run
+py setup.py
 ```
 
-The command installs the Python dependencies, downloads the official PostgreSQL
-18 Windows installer through winget if needed, and installs a **separate native
-Windows PostgreSQL service** for this project. Windows may display a User
-Account Control prompt because installing a database service requires
-administrator approval.
+The setup script creates the Python virtual environment, installs the
+requirements, prepares `.env` if it does not exist, downloads the official
+PostgreSQL 18 Windows installer through winget if needed, and installs a
+**separate native Windows PostgreSQL service** for this project. Windows may
+display a User Account Control prompt because installing a database service
+requires administrator approval.
 
 The project database uses its own data directory, Windows service, and an
 available localhost port starting at 55432. It does not connect to, overwrite,
-or modify an existing PostgreSQL service or database on the computer. The
-script creates the separate `astronomy_db` database and restores the bundled
-backup only on first setup. Later runs preserve changes made to this project
-database.
+or modify an existing PostgreSQL service or database on the computer. Setup
+creates the separate `astronomy_db` database and restores the bundled backup.
+It records the local PostgreSQL credentials in the ignored
+`.local-postgres.json` file.
 
-A randomly generated local database password is stored in the ignored
-`.local-postgres.json` file. It is not committed to Git. Your existing
-`.env` file is not overwritten; the launcher supplies the project database
-connection settings only to the Streamlit process.
+### Run the application
 
-To stop the app, press `Ctrl+C`. PostgreSQL remains installed as a Windows
-service and starts automatically with Windows. Run `py project.py run` again
-to reopen the app.
+After setup completes, launch the application whenever you need it with:
+
+```powershell
+py run.py
+```
+
+The run script starts the project's PostgreSQL Windows service, waits for the
+database to become ready, and launches Streamlit. It does not reinstall
+dependencies or restore the database. Press `Ctrl+C` to stop Streamlit;
+PostgreSQL remains installed as a Windows service.
 
 To export the database from a configured PostgreSQL server, run:
 
 ```powershell
-py project.py export
+py setup.py --export
 ```
 
 The export creates a full custom-format backup plus `schema.sql` and
