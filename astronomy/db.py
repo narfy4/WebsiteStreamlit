@@ -65,20 +65,26 @@ def get_keys(conn, table):
 
 def get_foreign_keys(conn, table=None):
     query = """
-      SELECT tc.table_name, kcu.column_name, ccu.table_name AS foreign_table_name,
-             ccu.column_name AS foreign_column_name
+      SELECT tc.table_name, kcu.column_name,
+             referenced.table_name AS foreign_table_name,
+             referenced.column_name AS foreign_column_name
       FROM information_schema.table_constraints tc
       JOIN information_schema.key_column_usage kcu
         ON tc.constraint_catalog=kcu.constraint_catalog
        AND tc.constraint_schema=kcu.constraint_schema
        AND tc.constraint_name=kcu.constraint_name
        AND tc.table_name=kcu.table_name
-      JOIN information_schema.constraint_column_usage ccu
-        ON ccu.constraint_catalog=tc.constraint_catalog
-       AND ccu.constraint_schema=tc.constraint_schema
-       AND ccu.constraint_name=tc.constraint_name
-       AND ccu.position_in_unique_constraint=kcu.position_in_unique_constraint
-      WHERE tc.constraint_type='FOREIGN KEY' AND tc.constraint_schema='public'
+      JOIN information_schema.referential_constraints rc
+        ON rc.constraint_catalog=tc.constraint_catalog
+       AND rc.constraint_schema=tc.constraint_schema
+       AND rc.constraint_name=tc.constraint_name
+      JOIN information_schema.key_column_usage referenced
+        ON referenced.constraint_catalog=rc.unique_constraint_catalog
+       AND referenced.constraint_schema=rc.unique_constraint_schema
+       AND referenced.constraint_name=rc.unique_constraint_name
+       AND referenced.ordinal_position=kcu.position_in_unique_constraint
+      WHERE tc.constraint_type='FOREIGN KEY'
+        AND tc.constraint_schema='public'
     """
     params=()
     if table:
