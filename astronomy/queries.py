@@ -4,21 +4,22 @@ import pandas as pd
 import streamlit as st
 
 
-def _show_query_table(frame, key, table_for_row):
+def _show_query_table(frame, key, table_for_row, clickable_columns):
     """Show query output with highlighted clickable labels and record navigation."""
     if frame.empty:
         st.info("No matching records were found.")
         return
-    label_candidates = ("star_name", "host_star", "star_system", "catalog", "observatory", "telescope")
-    label_column = next((column for column in label_candidates if column in frame.columns), frame.columns[0])
+    clickable_columns = set(clickable_columns).intersection(frame.columns)
     shown = frame.copy()
-    shown[label_column] = shown[label_column].map(
-        lambda value: f"↗ {value}" if pd.notna(value) else "↗ Unknown")
+    for column_name in clickable_columns:
+        shown[column_name] = shown[column_name].map(
+            lambda value: f"↗ {value}" if pd.notna(value) else "↗ Unknown"
+        )
     def highlight(column):
-        if column.name == label_column:
+        if column.name in clickable_columns:
             return ["background-color: #f1e8fb; color: #63339a; font-weight: 700; text-decoration: underline;"] * len(column)
         return [""] * len(column)
-    st.caption("↗ Select a highlighted name or value to open its database record.")
+    st.caption("↗ Only highlighted values are links to database records.")
     event = st.dataframe(
         shown.style.apply(highlight, axis=0),
         use_container_width=True, hide_index=True,
@@ -32,6 +33,8 @@ def _show_query_table(frame, key, table_for_row):
         st.session_state[selection_state_key] = selected_cell
         row_index, column = selected_cell
         column_name = column if isinstance(column, str) else frame.columns[column]
+        if column_name not in clickable_columns:
+            return
         target = table_for_row(frame.iloc[row_index], column_name)
         if target:
             table, keys = target
@@ -84,6 +87,7 @@ def render_database_queries(conn):
         if st.button("Run Constellation Query", key="run_constellation", type="primary"):
             query = """
                 SELECT s.star_id, s.name AS star_name, c.name AS constellation,
+                       c.abbreviation AS constellation_abbreviation,
                        s.apparent_magnitude, s.distance, s.temperature
                 FROM star AS s
                 JOIN constellation AS c
@@ -95,7 +99,12 @@ def render_database_queries(conn):
             frame = _run_query(conn, query, (selected, selected))
             st.caption(f"{len(frame):,} matching stars")
             _show_query_table(frame, f"query_results_constellation_{selected}",
-                lambda row, column: ("star", [row["star_id"]]))
+                lambda row, column: (
+                    ("star", [row["star_id"]]) if column == "star_name"
+                    else ("constellation", [row["constellation_abbreviation"]]) if column == "constellation"
+                    else None
+                ),
+                clickable_columns=("star_name", "constellation"))
 
     with tabs[1]:
         st.subheader("Stars in Star Systems")
@@ -118,7 +127,12 @@ def render_database_queries(conn):
             frame = _run_query(conn, query, (selected, selected))
             st.caption(f"{len(frame):,} associated stars")
             _show_query_table(frame, f"query_results_systems_{selected}",
-                lambda row, column: ("star", [row["star_id"]]) if column in ("star_name", "star_id") else ("starsystem", [row["system_id"]]))
+                lambda row, column: (
+                    ("star", [row["star_id"]]) if column in ("star_name", "star_id")
+                    else ("starsystem", [row["system_id"]]) if column in ("star_system", "system_id")
+                    else None
+                ),
+                clickable_columns=("star_system", "star_name"))
 
     with tabs[2]:
         st.subheader("Planets and Their Host Stars")
@@ -142,7 +156,12 @@ def render_database_queries(conn):
             frame = _run_query(conn, query, (selected, selected))
             st.caption(f"{len(frame):,} planets")
             _show_query_table(frame, f"query_results_planets_{selected}",
-                lambda row, column: ("star", [row["star_id"]]) if column in ("host_star", "star_id") else ("planet", [row["star_id"], row["planet_letter"]]))
+                lambda row, column: (
+                    ("star", [row["star_id"]]) if column in ("host_star", "star_id")
+                    else ("planet", [row["star_id"], row["planet_letter"]]) if column == "planet_letter"
+                    else None
+                ),
+                clickable_columns=("host_star", "planet_letter"))
 
     with tabs[3]:
         st.subheader("Observations, Telescopes, and Observatories")
@@ -165,7 +184,13 @@ def render_database_queries(conn):
             frame = _run_query(conn, query, (selected, selected))
             st.caption(f"{len(frame):,} observations")
             _show_query_table(frame, f"query_results_observations_{selected}",
-                lambda row, column: ("telescope", [row["telescope_id"]]) if column in ("telescope", "telescope_id", "telescope_type", "aperture") else (("observatory", [row["observatory_id"]]) if column in ("observatory", "observatory_id") else ("observation", [row["observation_id"]])))
+                lambda row, column: (
+                    ("observation", [row["observation_id"]]) if column in ("observation_id", "observation_date")
+                    else ("telescope", [row["telescope_id"]]) if column in ("telescope", "telescope_id")
+                    else ("observatory", [row["observatory_id"]]) if column in ("observatory", "observatory_id")
+                    else None
+                ),
+                clickable_columns=("observation_date", "telescope", "observatory"))
 
     with tabs[4]:
         st.subheader("Catalog Coverage")
@@ -183,4 +208,5 @@ def render_database_queries(conn):
             frame = _run_query(conn, query)
             st.caption(f"{len(frame):,} catalogs")
             _show_query_table(frame, "query_results_catalogs",
-                lambda row, column: ("catalog", [row["catalog_id"]]))
+                lambda row, column: ("catalog", [row["catalog_id"]]) if column == "catalog" else None,
+                clickable_columns=("catalog",))
