@@ -5,6 +5,7 @@ import pandas as pd
 import streamlit as st
 
 from astronomy.db import get_connection, table_counts, TABLE_LABELS
+from astronomy.auth import current_user, render_auth_page
 from astronomy.views import (
     render_browser,
     render_star_detail,
@@ -31,7 +32,12 @@ page = render_navigation()
 try:
     with get_connection() as conn:
 
-        if page == "Home":
+        user = current_user(conn)
+
+        if page in {"Login", "Register", "Logout"}:
+            render_auth_page(conn, page)
+
+        elif page == "Home":
             st.markdown(
                 """
                 <div class="site-page-title">
@@ -105,7 +111,17 @@ try:
             render_star_detail(conn)
 
         elif page == "Upload Image":
-            render_upload(conn, ROOT)
+            if user is None:
+                st.warning("You must sign in to upload astronomical images.")
+                left, right = st.columns(2)
+                if left.button("Sign In", use_container_width=True):
+                    st.query_params["page"] = "Login"
+                    st.rerun()
+                if right.button("Create Account", use_container_width=True):
+                    st.query_params["page"] = "Register"
+                    st.rerun()
+            else:
+                render_upload(conn, ROOT)
 
 except Exception as exc:
     st.error("Could not connect to the astronomy database.")
