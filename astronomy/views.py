@@ -4,7 +4,7 @@ import streamlit as st
 import pandas as pd
 from psycopg2 import sql
 from astronomy.db import (TABLE_LABELS, ALLOWED_TABLES, get_columns, get_keys,
-    get_foreign_keys, fetch_table, fetch_record, related_records)
+    get_foreign_keys, fetch_table, fetch_record, related_records, to_python_value)
 from astronomy.identification import identify_upload
 
 DISPLAY_COLUMNS = {
@@ -169,7 +169,7 @@ def render_browser(conn):
         st.markdown("#### Open a record")
         key_rows=[]
         for _,r in df.iterrows():
-            vals=[r[k] for k in pks]
+            vals=[to_python_value(r[k]) for k in pks]
             label=" / ".join(str(r.get(c,"")) for c in ["name","designation","class_code","abbreviation","observation_date"] if c in df.columns and pd.notna(r.get(c)))
             if not label: label=" / ".join(map(str,vals))
             key_rows.append((label,vals))
@@ -316,7 +316,7 @@ def render_generic_detail(conn,table,key_values):
             for _,related_row in frame.iterrows():
                 labels=[]
                 for fk_source,fk_column,target_table,target_column in foreign_keys:
-                    value=related_row.get(fk_column)
+                    value=to_python_value(related_row.get(fk_column))
                     if value is None or pd.isna(value):
                         continue
                     with conn.cursor() as cur:
@@ -342,7 +342,7 @@ def render_generic_detail(conn,table,key_values):
             source_keys=get_keys(conn,source)
             choices=[]
             for _,row in frame.iterrows():
-                vals=[row[k] for k in source_keys]
+                vals=[to_python_value(row[k]) for k in source_keys]
                 label=next(
                     (str(row[x]) for x in ("name","designation","class_code","abbreviation","model_name")
                      if x in row.index and pd.notna(row[x])),
