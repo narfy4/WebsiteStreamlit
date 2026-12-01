@@ -105,6 +105,22 @@ def register_user(conn, username, email, password, confirmation):
 
 
 def render_auth_page(conn, page):
+    if page == "Logout":
+        if st.session_state.get("user_id") is not None:
+            username = st.session_state.get("username", "user")
+            logout_user()
+            st.session_state["auth_notice"] = f"Signed out {username}."
+            st.rerun()
+        notice = st.session_state.pop("auth_notice", None)
+        if notice:
+            st.success(notice)
+        else:
+            st.info("You are not currently signed in.")
+        if st.button("Return Home"):
+            st.query_params["page"] = "Home"
+            st.rerun()
+        return
+
     if page == "Register":
         st.title("Account Registration")
         st.write("Create an account to upload and identify astronomical images.")
@@ -161,14 +177,3 @@ def render_auth_page(conn, page):
             st.query_params["page"] = "Register"
             st.rerun()
 
-    elif page == "Logout":
-        if st.session_state.get("user_id") is not None:
-            username = st.session_state.get("username", "user")
-            logout_user()
-            st.success(f"Signed out {username}.")
-        else:
-            st.info("You are not currently signed in.")
-
-        if st.button("Return Home"):
-            st.query_params["page"] = "Home"
-            st.rerun()
