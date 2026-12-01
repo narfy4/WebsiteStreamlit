@@ -157,10 +157,10 @@ It records the local PostgreSQL credentials in the ignored
 After setup completes, launch the application whenever you need it with:
 
 ```powershell
-py run.py
+py project.py
 ```
 
-The run script starts the project's PostgreSQL Windows service, waits for the
+The project.py launcher starts the project's PostgreSQL Windows service, waits for the
 database to become ready, and launches Streamlit. It does not reinstall
 dependencies or restore the database. Press `Ctrl+C` to stop Streamlit;
 PostgreSQL remains installed as a Windows service.
