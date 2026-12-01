@@ -411,7 +411,7 @@ def main() -> int:
         return 1
 
     print("\nSetup completed successfully.")
-    print("Use 'py run.py' whenever you want to launch the application.")
+    print("Use 'py project.py' whenever you want to launch the application.")
     return 0
 
 
