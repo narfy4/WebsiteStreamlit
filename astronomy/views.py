@@ -219,9 +219,20 @@ def render_star_detail(conn):
             cur.execute("""SELECT star_id,name,hyg_id FROM star
                 WHERE name IS NOT NULL ORDER BY apparent_magnitude NULLS LAST LIMIT 100""")
         stars=cur.fetchall()
+
+    requested_star_id=st.session_state.pop("selected_star_id",None)
+    if requested_star_id is not None and not any(row[0] == requested_star_id for row in stars):
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT star_id,name,hyg_id FROM star WHERE star_id=%s",
+                (requested_star_id,)
+            )
+            requested_star = cur.fetchone()
+        if requested_star:
+            stars = [requested_star] + stars
+
     if not stars:
         st.info("No matching stars found."); return
-    requested_star_id=st.session_state.pop("selected_star_id",None)
     default_index=next((i for i,row in enumerate(stars) if row[0]==requested_star_id),0)
     chosen=st.selectbox("Select Star",stars,index=default_index,format_func=lambda r:f"{r[1] or 'Unnamed Star'} (HYG {r[2]}) — ID {r[0]}")
     star=fetch_record(conn,"star",[chosen[0]])
