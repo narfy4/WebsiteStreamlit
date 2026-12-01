@@ -214,15 +214,16 @@ def render_browser(conn):
             lambda value: f"↗ {value}" if pd.notna(value) else "↗ Unknown"
         )
         _click_hint()
+        browser_widget_key = f"browse_table_{table}_{search}_{search_col}_{sort_col}_{direction}_{sort_col2}_{direction2}_{per_page}_{page}"
         table_event = st.dataframe(
             _clickable_style(display_frame, [label_column]),
             use_container_width=True,
             hide_index=True,
             on_select="rerun",
             selection_mode="single-cell",
-            key=f"browse_table_{table}",
+            key=browser_widget_key,
         )
-        selected_cell = _selected_cell(table_event, f"browse_table_{table}")
+        selected_cell = _selected_cell(table_event, browser_widget_key)
         if selected_cell is not None:
             selected_row = selected_cell[0]
             primary_keys = get_keys(conn, table)
@@ -419,9 +420,9 @@ def render_generic_detail(conn,table,key_values):
                 hide_index=True,
                 on_select="rerun",
                 selection_mode="single-cell",
-                key=f"incoming_records_{table}_{source}_{col}",
+                key=f"incoming_records_{table}_{'_'.join(map(str, key_values))}_{source}_{col}",
             )
-            selected_related = _selected_cell(incoming_event, f"incoming_records_{table}_{source}_{col}")
+            selected_related = _selected_cell(incoming_event, f"incoming_records_{table}_{'_'.join(map(str, key_values))}_{source}_{col}")
             if selected_related is not None:
                 source_keys = get_keys(conn, source)
                 related_row = original_frame.iloc[selected_related[0]]
@@ -474,9 +475,9 @@ def render_generic_detail(conn,table,key_values):
                     hide_index=True,
                     on_select="rerun",
                     selection_mode="single-cell",
-                    key=f"incoming_references_{table}_{source}_{col}",
+                    key=f"incoming_references_{table}_{'_'.join(map(str, key_values))}_{source}_{col}",
                 )
-                selected_reference = _selected_cell(reference_event, f"incoming_references_{table}_{source}_{col}")
+                selected_reference = _selected_cell(reference_event, f"incoming_references_{table}_{'_'.join(map(str, key_values))}_{source}_{col}")
                 if selected_reference is not None:
                     _open_record(*reference_targets[selected_reference[0]])
 
