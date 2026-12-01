@@ -135,7 +135,11 @@ def _selected_cell(event, widget_key=None):
     cells = event.selection.cells
     if not cells:
         return None
-    selected = tuple(cells[0])
+    cell = cells[0]
+    if isinstance(cell, dict):
+        selected = (cell.get("row"), cell.get("column"))
+    else:
+        selected = tuple(cell)
     if widget_key is not None:
         state_key = f"_handled_table_selection_{widget_key}"
         if st.session_state.get(state_key) == selected:
@@ -556,7 +560,9 @@ def render_star_detail(conn):
         )
         selected_relationship = _selected_cell(relationship_event, f"star_relationships_{star['star_id']}")
         if selected_relationship is not None:
-            selected_column = list(relationship_rows.keys())[selected_relationship[1]]
+            selected_column = selected_relationship[1]
+            if isinstance(selected_column, int):
+                selected_column = list(relationship_rows.keys())[selected_column]
             _open_record(*relationship_targets[selected_column])
 
     st.markdown('<div class="astro-card">',unsafe_allow_html=True)
