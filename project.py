@@ -6,6 +6,7 @@ import sys
 import venv
 from datetime import datetime
 import shutil
+import time
 
 
 ROOT = Path(__file__).resolve().parent
@@ -180,28 +181,66 @@ def _export_database() -> int:
 
 
 def _run_project() -> int:
-    """Launch Streamlit using the project's virtual environment."""
-    python_executable = _venv_python()
-    if not python_executable.exists():
-        if sys.prefix != sys.base_prefix:
-            python_executable = Path(sys.executable)
-        else:
-            print("The project environment has not been set up yet.")
-            print("Run: python project.py setup")
-            return 1
+    """Start the bundled PostgreSQL database and launch Streamlit."""
+    compose_file = ROOT / "compose.yaml"
+    backup_file = ROOT / "database" / "astronomy_db.dump"
 
-    if not ENV_FILE.exists():
-        print("Missing .env configuration.")
-        print("Run: python project.py setup, then edit .env with your PostgreSQL settings.")
+    if not compose_file.is_file():
+        print("Missing compose.yaml. Pull the latest project files.")
+        return 1
+    if not backup_file.is_file():
+        print("The bundled database backup is missing:")
+        print(f"  {backup_file}")
+        print("Copy your exported full backup to database/astronomy_db.dump, then commit it.")
+        return 1
+    if not shutil.which("docker"):
+        print("Docker Desktop is required but the Docker command was not found.")
+        print("Install Docker Desktop, start it, and run this command again.")
         return 1
 
-    print("Starting Astronomy Database...")
+    try:
+        subprocess.run(
+            ["docker", "compose", "version"],
+            cwd=ROOT,
+            check=True,
+            stdout=subprocess.DEVNULL,
+        )
+        print("\nStarting the bundled PostgreSQL database...")
+        subprocess.run(
+            ["docker", "compose", "up", "-d", "--wait", "db"],
+            cwd=ROOT,
+            check=True,
+        )
+    except subprocess.CalledProcessError as exc:
+        print(f"\nDocker could not start the database (exit code {exc.returncode}).")
+        print("Check that Docker Desktop is running and review: docker compose logs db")
+        return exc.returncode or 1
+
+    python_executable = _venv_python()
+    if not python_executable.exists():
+        print("\nPreparing the Python environment...")
+        result = _setup_project()
+        if result != 0:
+            return result
+        python_executable = _venv_python()
+
+    app_env = os.environ.copy()
+    app_env.update({
+        "POSTGRES_HOST": "localhost",
+        "POSTGRES_PORT": "55432",
+        "POSTGRES_DB": "astronomy_db",
+        "POSTGRES_USER": "astro_app",
+        "POSTGRES_PASSWORD": "school_project_local",
+    })
+
+    print("\nDatabase is ready.")
+    print("Starting Astronomy Database in Streamlit...")
     print("Press Ctrl+C to stop the Streamlit server.")
     return subprocess.call(
         [str(python_executable), "-m", "streamlit", "run", str(ROOT / "project.py")],
         cwd=ROOT,
+        env=app_env,
     )
-
 
 def _handle_project_command() -> bool:
     """Handle setup/install/run commands before Streamlit app initialization."""
@@ -212,7 +251,7 @@ def _handle_project_command() -> bool:
             print("  python project.py setup   Create .venv, install packages, create .env")
             print("  python project.py install Alias for setup")
             print("  python project.py export  Export full backup, schema.sql, and insertion.sql")
-            print("  python project.py run     Launch the Streamlit application")
+            print("  python project.py run     Start bundled PostgreSQL and launch Streamlit")
             return True
         return False
 
