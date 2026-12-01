@@ -40,3 +40,7 @@ datasets/*
 
 # Local database exports contain private records and backups.
 exports/
+
+# Local native PostgreSQL credentials and installer downloads
+.local-postgres.json
+.installers/
