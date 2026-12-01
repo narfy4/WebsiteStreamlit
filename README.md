@@ -164,6 +164,33 @@ py project.py --help
 The setup command does not create, migrate, seed, or modify database tables or
 records. It only prepares the local Python environment, installs the listed
 packages, and creates the local configuration template when needed.
+
+### Database export and backup
+
+After configuring `.env` and confirming PostgreSQL is running, export the existing
+database with:
+
+```powershell
+py project.py export
+```
+
+The command uses PostgreSQL's `pg_dump` utility and creates three files under
+`exports/":
+
+- A timestamped custom-format full database backup (`.dump`).
+- `schema.sql`, containing the database schema.
+- `insertion.sql`, containing SQL to load the existing database records.
+
+On Windows, the script checks PATH and common PostgreSQL installation folders
+for `pg_dump.exe`. If it cannot find it, install the PostgreSQL command-line
+tools or add the PostgreSQL `bin` directory to PATH. Restore the SQL exports
+with PostgreSQL's `psql` utility; restore the custom backup with `pg_restore`.
+
+The export is read-only and does not change the source database. The export
+files are ignored by Git because they may contain private account information,
+including email addresses and password hashes. Database image records contain
+file paths; the actual uploaded image files are stored separately and must be
+copied separately if they are needed on another machine.
 ## Synthetic database population
 
 The script `scripts/populate_synthetic.py` tops up the 14 astronomy tables
