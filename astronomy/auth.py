@@ -152,6 +152,9 @@ def render_auth_page(conn, page):
 
     elif page == "Login":
         st.title("Please Login")
+        notice = st.session_state.pop("auth_notice", None)
+        if notice:
+            st.success(notice)
 
         if st.session_state.get("user_id") is not None:
             signed_in_as = st.session_state.get("username", "your account")
