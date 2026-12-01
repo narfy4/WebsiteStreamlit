@@ -251,19 +251,30 @@ def render_navigation() -> str:
     }
 
     requested_page = st.query_params.get("page", "Home")
+    signed_in = bool(st.session_state.get("user_id"))
+    username = st.session_state.get("username", "")
 
-    if requested_page not in pages:
+    if requested_page not in pages and requested_page not in {"Login", "Register", "Logout"}:
         requested_page = "Home"
 
     links = []
-
     for label, page in pages.items():
         active_class = " active" if requested_page == page else ""
-
         links.append(
             f'<a class="nav-item nav-link{active_class}" '
             f'href="?page={page.replace(" ", "+")}">{label}</a>'
         )
+
+    if signed_in:
+        links.append(f'<span class="nav-link">Signed in: {username}</span>')
+        links.append('<a class="nav-item nav-link" href="?page=Logout">Logout</a>')
+    else:
+        for label in ("Register", "Login"):
+            active_class = " active" if requested_page == label else ""
+            links.append(
+                f'<a class="nav-item nav-link{active_class}" '
+                f'href="?page={label}">{label}</a>'
+            )
 
     navigation_html = f"""
     <nav class="navbar navbar-expand-lg navbar-light bg-light site-navbar">
@@ -277,7 +288,6 @@ def render_navigation() -> str:
     """
 
     st.html(dedent(navigation_html))
-
     return requested_page
 
 def render_footer() -> None:
