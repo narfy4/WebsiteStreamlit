@@ -55,10 +55,11 @@ def main():
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--limit", type=int)
     parser.add_argument("--db", type=Path, default=DEFAULT_DB)
+    parser.add_argument("--postgres", action="store_true", help="load the catalog from PostgreSQL using .env")
     args = parser.parse_args()
 
     rng = np.random.default_rng(args.seed)
-    catalog = Catalog.from_sqlite(args.db)
+    catalog = Catalog.from_postgres() if args.postgres else Catalog.from_sqlite(args.db)
     pngs = sorted(args.dataset.glob("sky_*.png"))[: args.limit]
     if not pngs:
         raise SystemExit(f"No sky_*.png images in {args.dataset}. Run ml/render_sky.py first.")
