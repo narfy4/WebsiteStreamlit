@@ -89,7 +89,7 @@ def render_browser(conn):
         if st.button("Open Details",type="primary"):
             if table=="star":
                 st.session_state["selected_star_id"]=key_rows[chosen][1][0]
-                st.query_params["page"]="Star+Details"
+                st.query_params["page"]="Star Details"
             else:
                 st.session_state["detail"]=(table,key_rows[chosen][1])
                 st.session_state["generic_detail"]=True
@@ -153,7 +153,7 @@ def render_generic_detail(conn,table,key_values):
                 if target=="star":
                     if st.button(f"Open Star: {title}",key=f"out_{table}_{source_col}_{value}"):
                         st.session_state["selected_star_id"]=target_values[0]
-                        st.query_params["page"]="Star+Details"
+                        st.query_params["page"]="Star Details"
                         st.rerun()
                 elif st.button(
                     f"Open {TABLE_LABELS.get(target,target)}: {title}",
@@ -200,7 +200,7 @@ def render_generic_detail(conn,table,key_values):
                 ):
                     if source=="star":
                         st.session_state["selected_star_id"]=choices[selected][1][0]
-                        st.query_params["page"]="Star+Details"
+                        st.query_params["page"]="Star Details"
                     else:
                         st.session_state["detail"]=(source,choices[selected][1])
                         st.session_state["generic_detail"]=True
@@ -266,7 +266,7 @@ def render_star_detail(conn):
                     st.session_state["table_override"]="image"
                     st.session_state["detail"]=("image",[item.get("image_id")])
                     st.session_state["generic_detail"]=True
-                    st.query_params["page"]="Stars+DB"
+                    st.query_params["page"]="Stars DB"
                     st.rerun()
     else: st.info("No images are currently associated with this star.")
 
