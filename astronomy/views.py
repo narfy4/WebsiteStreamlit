@@ -108,6 +108,25 @@ def render_generic_detail(conn,table,key_values):
     st.divider()
     st.subheader(f"{TABLE_LABELS.get(table,table)} — Record Details")
     st.dataframe(pd.DataFrame([record]),use_container_width=True,hide_index=True)
+    if table=="image":
+        st.markdown("#### Image Preview")
+        image_path=_image_path(Path(__file__).resolve().parents[1],record.get("file_path"))
+        _show_image(image_path,f"Image ID: {record.get('image_id')}")
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT ir.*,s.name AS star_name
+                FROM identificationresult ir
+                LEFT JOIN star s ON s.star_id=ir.star_id
+                WHERE ir.image_id=%s
+                ORDER BY ir.confidence_score DESC
+            """,(record.get("image_id"),))
+            image_matches=cur.fetchall()
+            match_columns=[d.name for d in cur.description]
+        st.markdown(f"#### Identification Results ({len(image_matches)})")
+        if image_matches:
+            st.dataframe(pd.DataFrame(image_matches,columns=match_columns),use_container_width=True,hide_index=True)
+        else:
+            st.info("No identification results have been saved for this image.")
 
     outgoing,incoming=related_records(conn,table,record)
     if outgoing:
@@ -243,6 +262,12 @@ def render_star_detail(conn):
             with cards[i%3]:
                 _show_image(path,f"Image ID: {item.get('image_id')}")
                 st.caption("User Upload" if str(item.get("file_path","")).startswith("uploaded_star_images/") else "Reference Image")
+                if st.button("View Image Details",key=f"star_image_{item.get('image_id')}"):
+                    st.session_state["table_override"]="image"
+                    st.session_state["detail"]=("image",[item.get("image_id")])
+                    st.session_state["generic_detail"]=True
+                    st.query_params["page"]="Stars+DB"
+                    st.rerun()
     else: st.info("No images are currently associated with this star.")
 
 def render_upload(conn, root):
