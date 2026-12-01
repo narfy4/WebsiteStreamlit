@@ -175,7 +175,7 @@ py project.py export
 ```
 
 The command uses PostgreSQL's `pg_dump` utility and creates three files under
-`exports/":
+`exports/`:
 
 - A timestamped custom-format full database backup (`.dump`).
 - `schema.sql`, containing the database schema.
