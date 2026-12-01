@@ -456,9 +456,39 @@ def render_star_detail(conn):
                        WHERE i.star_id=%s OR ir.star_id=%s ORDER BY i.upload_time DESC,i.image_id DESC""",(star["star_id"],star["star_id"]))
         images=cur.fetchall(); icols=[d.name for d in cur.description]
     st.subheader("Catalog Designations")
-    st.dataframe(pd.DataFrame(cats,columns=["Designation","Catalog"]) if cats else pd.DataFrame(columns=["Designation","Catalog"]),hide_index=True,use_container_width=True)
-    st.subheader("Planets")
-    st.dataframe(pd.DataFrame(planets,columns=pcols) if planets else pd.DataFrame(columns=["No planets"]),hide_index=True,use_container_width=True)
+    if cats:
+        st.dataframe(
+            pd.DataFrame(cats,columns=["Designation","Catalog"]),
+            hide_index=True,
+            use_container_width=True,
+        )
+    else:
+        st.info("No additional catalog designations are available.")
+
+    st.subheader("Known Planets")
+    if planets:
+        planet_rows = []
+        for planet in planets:
+            item = dict(zip(pcols, planet))
+            planet_rows.append({
+                "Planet": f"Planet {item.get('planet_letter')}",
+                "Mass": (
+                    f"{item['mass']:.4f} Jupiter masses"
+                    if item.get("mass") is not None else "Unknown"
+                ),
+                "Orbital Period": (
+                    f"{item['orbital_period']:.3f} days"
+                    if item.get("orbital_period") is not None else "Unknown"
+                ),
+            })
+        st.dataframe(
+            pd.DataFrame(planet_rows),
+            hide_index=True,
+            use_container_width=True,
+        )
+    else:
+        st.info("No known planets are currently recorded for this star.")
+
     st.subheader(f"Images ({len(images)})")
     if images:
         cards=st.columns(3)
