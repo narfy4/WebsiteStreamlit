@@ -153,6 +153,15 @@ def render_auth_page(conn, page):
     elif page == "Login":
         st.title("Please Login")
 
+        if st.session_state.get("user_id") is not None:
+            signed_in_as = st.session_state.get("username", "your account")
+            st.success(f"You are signed in as {signed_in_as}.")
+            if st.button("Sign Out", key="login_signout", use_container_width=True):
+                logout_user()
+                st.session_state["auth_notice"] = f"Signed out {signed_in_as}."
+                st.rerun()
+            st.divider()
+
         with st.form("login_form"):
             username = st.text_input("Username")
             password = st.text_input("Password", type="password")
