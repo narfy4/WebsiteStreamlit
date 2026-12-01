@@ -79,10 +79,10 @@ def get_foreign_keys(conn, table=None):
       JOIN pg_namespace target_schema
         ON target_schema.oid=target.relnamespace
       JOIN LATERAL unnest(constraint_info.conkey)
-        WITH ORDINALITY AS source_key(attnum, position) ON TRUE
+        WITH ORDINALITY AS source_key(attnum, ordinality) ON TRUE
       JOIN LATERAL unnest(constraint_info.confkey)
-        WITH ORDINALITY AS target_key(attnum, position)
-        ON target_key.position=source_key.position
+        WITH ORDINALITY AS target_key(attnum, ordinality)
+        ON target_key.ordinality=source_key.ordinality
       JOIN pg_attribute source_column
         ON source_column.attrelid=source.oid
        AND source_column.attnum=source_key.attnum
@@ -99,7 +99,7 @@ def get_foreign_keys(conn, table=None):
             raise ValueError("Unknown table")
         query += " AND source.relname=%s"
         params=(table,)
-    query += " ORDER BY source.relname, constraint_info.conname, source_key.position"
+    query += " ORDER BY source.relname, constraint_info.conname, source_key.ordinality"
     with conn.cursor() as cur:
         cur.execute(query,params)
         return cur.fetchall()
