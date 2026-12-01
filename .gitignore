@@ -1,6 +1,39 @@
-.env
-.venv/
+# Python
 __pycache__/
+*.py[cod]
+*.pyd
+
+# Virtual environments and local configuration
+.venv/
+venv/
+env/
+.env
+.env.*
+!.env.example
 .streamlit/
-datasets/uploaded_star_images/*
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs and temporary files
+*.log
+*.building
+*.part
+
+# Preserve the original astronomy reference dataset and tracked upload fixtures.
+# Generated synthetic evaluation images and local uploads remain untracked.
+datasets/*
+!datasets/star_images/
+!datasets/star_images/**
+!datasets/uploaded_star_images/
+!datasets/uploaded_star_images/**
 !datasets/uploaded_star_images/.gitkeep
+
+# Model weights are not part of the original source-based identification pipeline.
+*.h5
+*.pt
+*.pth
+*.onnx
