@@ -5,6 +5,7 @@ import pandas as pd
 from psycopg2 import sql
 from astronomy.db import (TABLE_LABELS, ALLOWED_TABLES, get_columns, get_keys,
     get_foreign_keys, fetch_table, fetch_record, related_records)
+from astronomy.identification import identify_image, fits_center_and_fov
 
 DISPLAY_COLUMNS = {
  "star":["name","right_ascension","declination","apparent_magnitude","absolute_magnitude","distance","temperature","constellation_abbreviation","class_code","system_id"],
