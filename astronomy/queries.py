@@ -24,10 +24,18 @@ def _show_query_table(frame, key, table_for_row):
         use_container_width=True, hide_index=True,
         on_select="rerun", selection_mode="single-cell", key=key)
     if event.selection.cells:
-        row_index, column_index = event.selection.cells[0]
+        selected_cell = tuple(event.selection.cells[0])
+        selection_state_key = f"_handled_table_selection_{key}"
+        if st.session_state.get(selection_state_key) == selected_cell:
+            return
+        st.session_state[selection_state_key] = selected_cell
+        row_index, column_index = selected_cell
         target = table_for_row(frame.iloc[row_index], frame.columns[column_index])
         if target:
             table, keys = target
+            for state_key in list(st.session_state):
+                if state_key.startswith("_handled_table_selection_"):
+                    st.session_state.pop(state_key, None)
             st.session_state["detail"] = (table, keys)
             if table == "star":
                 st.session_state["selected_star_id"] = keys[0]
