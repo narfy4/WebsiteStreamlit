@@ -243,22 +243,30 @@ def inject_original_styles(root: Path) -> None:
     )
 
 def render_navigation() -> str:
+    username = st.session_state.get("username")
+    signed_in = st.session_state.get("user_id") is not None and bool(username)
+
     pages = {
         "Home": "Home",
         "Browse Database": "Stars DB",
         "Query": "Database Queries",
         "Upload": "Upload Image",
-        "Register": "Register",
-        "Login": "Login",
     }
+
+    if signed_in:
+        pages["Log Out"] = "Logout"
+        pages[username] = "Login"
+    else:
+        pages["Register"] = "Register"
+        pages["Login"] = "Login"
 
     requested_page = st.query_params.get("page", "Home")
     page_labels = {target: label for label, target in pages.items()}
     if requested_page not in page_labels and requested_page not in {"Star Details", "Record Details"}:
         requested_page = "Home"
 
-    # Streamlit buttons preserve the active session while navigating.
-    columns = st.columns([1.0, 1.55, 0.85, 0.9, 0.95, 0.8], vertical_alignment="center")
+    # Keep the active session while navigating between application pages.
+    columns = st.columns([1.0, 1.55, 0.85, 0.9, 1.0, 1.1], vertical_alignment="center")
     for index, (column, (label, target)) in enumerate(zip(columns, pages.items())):
         with column:
             if st.button(
