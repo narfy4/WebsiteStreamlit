@@ -246,6 +246,7 @@ def render_navigation() -> str:
     pages = {
         "Home": "Home",
         "Stars DB": "Stars DB",
+        "Database Queries": "Database Queries",
         "Star Details": "Star Details",
         "Upload Image": "Upload Image",
     }
