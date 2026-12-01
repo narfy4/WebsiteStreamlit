@@ -1,6 +1,7 @@
 
 from pathlib import Path
 
+import psycopg2
 import pandas as pd
 import streamlit as st
 
@@ -138,12 +139,20 @@ try:
             else:
                 render_upload(conn, ROOT)
 
-except Exception as exc:
+except psycopg2.OperationalError as exc:
     st.error("Could not connect to the astronomy database.")
     st.exception(exc)
     st.info(
         "Check the PostgreSQL settings in your .env file "
         "and confirm that PostgreSQL is running."
     )
+
+except psycopg2.Error as exc:
+    st.error("A PostgreSQL query or database operation failed.")
+    st.exception(exc)
+
+except Exception as exc:
+    st.error("An unexpected application error occurred while rendering this page.")
+    st.exception(exc)
 
 render_footer()
