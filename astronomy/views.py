@@ -378,6 +378,7 @@ def render_upload(conn, root):
                 else:
                     st.info("No catalog stars matched within 10 arcseconds. The uploaded image is still saved.")
             except Exception as identification_error:
+                conn.rollback()
                 st.warning(
                     f"Image #{image_id} was saved, but automatic identification did not complete: "
                     f"{identification_error}"
