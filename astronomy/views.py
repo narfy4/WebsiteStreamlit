@@ -243,14 +243,50 @@ def render_star_detail(conn):
         with conn.cursor() as cur:
             cur.execute("SELECT name,abbreviation,area FROM constellation WHERE abbreviation=%s",(star["constellation_abbreviation"],))
             constellation=cur.fetchone()
-    st.caption((constellation[0] if constellation else star.get("constellation_abbreviation") or "Unknown constellation") + (f" · {star.get('class_code')}" if star.get("class_code") else ""))
+    constellation_name = constellation[0] if constellation else star.get("constellation_abbreviation") or "Unknown constellation"
+    spectral = None
+    if star.get("class_code"):
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT temperature_range,typical_color FROM spectralclass WHERE class_code=%s",
+                (star["class_code"],),
+            )
+            spectral = cur.fetchone()
+    system = None
+    if star.get("system_id") is not None:
+        with conn.cursor() as cur:
+            cur.execute("SELECT system_id,name FROM starsystem WHERE system_id=%s", (star["system_id"],))
+            system = cur.fetchone()
+    st.caption(constellation_name + (f" · {star.get('class_code')}" if star.get('class_code') else ""))
     st.markdown('<div class="astro-card">',unsafe_allow_html=True)
     st.subheader("Physical Properties")
-    physical=["hyg_id","apparent_magnitude","absolute_magnitude","distance","temperature","class_code"]
-    st.dataframe(pd.DataFrame([{"Property":_label(k),"Value":star.get(k)} for k in physical]),hide_index=True,use_container_width=True)
+    physical = [
+        ("HYG Catalog ID", star.get("hyg_id")),
+        ("Apparent Magnitude", f"{star['apparent_magnitude']:.2f}" if star.get("apparent_magnitude") is not None else "Unknown"),
+        ("Absolute Magnitude", f"{star['absolute_magnitude']:.2f}" if star.get("absolute_magnitude") is not None else "Unknown"),
+        ("Distance", f"{star['distance']:.2f} parsecs" if star.get("distance") is not None else "Unknown"),
+        ("Surface Temperature", f"{star['temperature']:,.0f} K" if star.get("temperature") is not None else "Unknown"),
+        ("Spectral Classification", star.get("class_code") or "Unknown"),
+        ("Temperature Range", spectral[0] if spectral and spectral[0] else "Unknown"),
+        ("Typical Color", spectral[1] if spectral and spectral[1] else "Unknown"),
+    ]
+    st.dataframe(pd.DataFrame([{"Property":k,"Value":v} for k,v in physical]),hide_index=True,use_container_width=True)
     st.subheader("Position in the Sky")
-    pos=["right_ascension","declination","constellation_abbreviation","system_id"]
-    st.dataframe(pd.DataFrame([{"Property":_label(k),"Value":star.get(k)} for k in pos]),hide_index=True,use_container_width=True)
+    position = [
+        ("Right Ascension", f"{star['right_ascension']:.6f}°" if star.get("right_ascension") is not None else "Unknown"),
+        ("Declination", f"{star['declination']:.6f}°" if star.get("declination") is not None else "Unknown"),
+        ("Constellation", f"{constellation_name} ({star.get('constellation_abbreviation')})" if constellation else constellation_name),
+        ("Constellation Area", f"{constellation[2]:.3f} square degrees" if constellation and constellation[2] is not None else "Unknown"),
+    ]
+    st.dataframe(pd.DataFrame([{"Property":k,"Value":v} for k,v in position]),hide_index=True,use_container_width=True)
+    st.subheader("Star System")
+    if system:
+        st.dataframe(pd.DataFrame([
+            {"Property":"System Name","Value":system[1] or "Unnamed Star System"},
+            {"Property":"System ID","Value":system[0]},
+        ]),hide_index=True,use_container_width=True)
+    else:
+        st.info("No star system is currently associated with this star.")
     st.markdown("</div>",unsafe_allow_html=True)
     with conn.cursor() as cur:
         cur.execute("""SELECT sc.designation,c.name FROM starcatalog sc JOIN catalog c USING(catalog_id)
