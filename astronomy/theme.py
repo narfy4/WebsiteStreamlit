@@ -269,7 +269,7 @@ def render_navigation() -> str:
 
     widths = [2.2] + [1.0] * (len(nav_items) - 1)
     columns = st.columns(widths, vertical_alignment="center")
-    for column, (label, target) in zip(columns, nav_items):
+    for index, (column, (label, target)) in enumerate(zip(columns, nav_items)):
         with column:
             if target is None:
                 st.markdown(
@@ -278,7 +278,7 @@ def render_navigation() -> str:
                 )
             elif st.button(
                 label,
-                key=f"site_nav_{target.lower().replace(' ', '_')}",
+                key=f"site_nav_{index}_{target.lower().replace(' ', '_')}",
                 use_container_width=True,
                 type="tertiary",
             ):
@@ -286,6 +286,8 @@ def render_navigation() -> str:
                 st.rerun()
 
     return requested_page
+
+
 def render_footer() -> None:
     footer_html = """
     <div class="contact_section layout_padding">
