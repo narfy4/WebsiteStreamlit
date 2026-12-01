@@ -37,3 +37,6 @@ datasets/*
 *.pt
 *.pth
 *.onnx
+
+# Local database exports contain private records and backups.
+exports/
