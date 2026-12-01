@@ -6,6 +6,20 @@ It does not create, migrate, or delete database tables.
 
 ## Preserved astronomy backend
 
+The original astronomy backend is retained alongside the Streamlit adapter:
+
+- `astronomy/astrometry.py`: original Astrometry.net API authentication,
+  upload, plate-solving, calibration, and solved-FITS download workflow.
+- `astronomy/legacy_star_identification.py`: the separate legacy SEP pipeline,
+  including FITS source extraction, catalog matching, optional result persistence,
+  and Astrometry.net plate-solving for raster images.
+- `scripts/populate_astronomy.py`: original dry-run/apply database metadata
+  population utility for constellations, spectral classes, catalogs, and NASA
+  planet records. It is not run automatically.
+- `astronomy/identification.py`: Streamlit/PostgreSQL adapter for the active
+  Flask upload route. It uses the original FITS detector first and the legacy
+  SEP detector only as a fallback when the original detector finds no sources.
+
 The original `ml/` algorithms and development tools are preserved:
 
 - `ml/detect_stars.py`: original background estimation, Gaussian matched-filter,
@@ -50,22 +64,18 @@ Streamlit has a different rendering and interaction model from Flask, so exact
 pixel-for-pixel reproduction is not possible with native Streamlit widgets.
 Original CSS assets are reused where possible.
 
+## Included image assets
+
+All 102 reference FITS/PNG image files from the original Flask repository are
+already included under `datasets/star_images/`. The two original tracked
+Sirius upload fixtures are also retained. New user uploads are stored under
+`datasets/uploaded_star_images/` and remain local/ignored by Git unless
+intentionally added. Existing database image records resolve by their original
+relative `file_path` values when the corresponding local files are present.
+
 ## Setup (Windows PowerShell)
 
-1. Copy the reference and prior-upload image files from your original local Flask
-   project so existing image records continue to resolve. From the
-   `WebsiteStreamlit` folder in PowerShell:
-
-   ```powershell
-   Copy-Item ..\Website\datasets\star_images .\datasets\star_images -Recurse -Force
-   New-Item -ItemType Directory -Force .\datasets\uploaded_star_images | Out-Null
-   Copy-Item ..\Website\datasets\uploaded_star_images\* .\datasets\uploaded_star_images\ -Force
-   ```
-
-   Uploaded files remain local and are ignored by Git; do not commit private
-   user uploads. The reference `star_images` directory can be committed if you
-   want those assets included in the Streamlit repository.
-2. Create and activate a virtual environment:
+1. Create and activate a virtual environment:
 
    ```powershell
    py -m venv .venv
@@ -109,5 +119,10 @@ python ml/match_stars.py path\to\image.jpg --center 83.8 -5.4 --fov 30 --postgre
 The `--postgres` option reads the same connection variables from `.env` as
 the Streamlit app. The detector evaluation operates on the generated synthetic
 images and does not need a database connection.
+
+The optional Astrometry.net workflow requires `ASTROMETRY_API_KEY` in
+`.env`. It is separate from the active geometric raster upload workflow.
+The database population utility is dry-run by default; pass `--apply` only
+when you explicitly intend to write its metadata updates.
 
 The original Flask project is not modified by this package.
