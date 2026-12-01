@@ -62,18 +62,24 @@ def render_browser(conn):
     display_cols=[c for c in DISPLAY_COLUMNS.get(table,cols) if c in cols]
     nerd=st.toggle("iM: NurD — Show all database fields",value=False)
     if nerd: display_cols=cols
+    searchable_cols=display_cols or cols
     with st.expander("Filters",expanded=True):
         c1,c2,c3=st.columns([2,1,1])
         search=c1.text_input("Search")
-        search_col=c2.selectbox("Search by Field",cols,index=cols.index("name") if "name" in cols else 0)
-        sort_col=c3.selectbox("Order By",display_cols or cols,index=0)
-        c4,c5=st.columns([1,1])
-        direction=c4.selectbox("Direction",["Ascending","Descending"])
-        per_page=c5.selectbox("Records per page",[25,50,100],index=1)
-    df,total=fetch_table(conn,table,search_col,search,sort_col,"DESC" if direction=="Descending" else "ASC",per_page,0)
+        search_default=searchable_cols.index("name") if "name" in searchable_cols else 0
+        search_col=c2.selectbox("Search by Field",searchable_cols,index=search_default)
+        sort_col=c3.selectbox("Primary Sort",display_cols or cols,index=0)
+        c4,c5,c6=st.columns([1,1,1])
+        sort_col2=c4.selectbox("Secondary Sort",display_cols or cols,index=0)
+        direction=c5.selectbox("Primary Direction",["Ascending","Descending"])
+        direction2=c6.selectbox("Secondary Direction",["Ascending","Descending"])
+        per_page=st.selectbox("Records per page",[25,50,100],index=1)
+    direction_sql="DESC" if direction=="Descending" else "ASC"
+    direction2_sql="DESC" if direction2=="Descending" else "ASC"
+    df,total=fetch_table(conn,table,search_col,search,sort_col,direction_sql,per_page,0,sort_col2,direction2_sql)
     pages=max(1,(total+per_page-1)//per_page)
     page=st.number_input("Page",min_value=1,max_value=pages,value=1,step=1)
-    df,total=fetch_table(conn,table,search_col,search,sort_col,"DESC" if direction=="Descending" else "ASC",per_page,(page-1)*per_page)
+    df,total=fetch_table(conn,table,search_col,search,sort_col,direction_sql,per_page,(page-1)*per_page,sort_col2,direction2_sql)
     st.caption(f"Showing {(page-1)*per_page+1 if total else 0:,}–{min(page*per_page,total):,} of {total:,} records")
     if not df.empty:
         show=[c for c in display_cols if c in df.columns]
