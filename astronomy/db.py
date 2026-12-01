@@ -47,13 +47,18 @@ def get_columns(conn, table):
         return cur.fetchall()
 
 def get_keys(conn, table):
+    if table not in ALLOWED_TABLES:
+        raise ValueError("Unknown table")
     with conn.cursor() as cur:
         cur.execute("""
           SELECT kcu.column_name
           FROM information_schema.table_constraints tc
           JOIN information_schema.key_column_usage kcu
-            ON tc.constraint_name=kcu.constraint_name AND tc.table_schema=kcu.table_schema
-          WHERE tc.table_schema='public' AND tc.table_name=%s AND tc.constraint_type='PRIMARY KEY'
+            ON tc.constraint_catalog=kcu.constraint_catalog
+           AND tc.constraint_schema=kcu.constraint_schema
+           AND tc.constraint_name=kcu.constraint_name
+           AND tc.table_name=kcu.table_name
+          WHERE tc.constraint_schema='public' AND tc.table_name=%s AND tc.constraint_type='PRIMARY KEY'
           ORDER BY kcu.ordinal_position
         """,(table,))
         return [r[0] for r in cur.fetchall()]
@@ -64,15 +69,23 @@ def get_foreign_keys(conn, table=None):
              ccu.column_name AS foreign_column_name
       FROM information_schema.table_constraints tc
       JOIN information_schema.key_column_usage kcu
-        ON tc.constraint_name=kcu.constraint_name AND tc.table_schema=kcu.table_schema
+        ON tc.constraint_catalog=kcu.constraint_catalog
+       AND tc.constraint_schema=kcu.constraint_schema
+       AND tc.constraint_name=kcu.constraint_name
+       AND tc.table_name=kcu.table_name
       JOIN information_schema.constraint_column_usage ccu
-        ON ccu.constraint_name=tc.constraint_name AND ccu.table_schema=tc.table_schema
-      WHERE tc.constraint_type='FOREIGN KEY' AND tc.table_schema='public'
+        ON ccu.constraint_catalog=tc.constraint_catalog
+       AND ccu.constraint_schema=tc.constraint_schema
+       AND ccu.constraint_name=tc.constraint_name
+      WHERE tc.constraint_type='FOREIGN KEY' AND tc.constraint_schema='public'
     """
     params=()
     if table:
+        if table not in ALLOWED_TABLES:
+            raise ValueError("Unknown table")
         query += " AND tc.table_name=%s"
         params=(table,)
+    query += " ORDER BY tc.table_name, tc.constraint_name, kcu.ordinal_position"
     with conn.cursor() as cur:
         cur.execute(query,params)
         return cur.fetchall()
@@ -127,6 +140,8 @@ def to_python_value(value):
     return value
 
 def fetch_record(conn, table, key_values):
+    if table not in ALLOWED_TABLES:
+        raise ValueError("Unknown table")
     key_values = tuple(to_python_value(value) for value in key_values)
     pks=get_keys(conn,table)
     if len(pks)!=len(key_values): return None
@@ -139,6 +154,8 @@ def fetch_record(conn, table, key_values):
         return dict(zip([d.name for d in cur.description],row))
 
 def related_records(conn, table, record):
+    if table not in ALLOWED_TABLES:
+        raise ValueError("Unknown table")
     fks=get_foreign_keys(conn)
     outgoing=[]
     incoming=[]
