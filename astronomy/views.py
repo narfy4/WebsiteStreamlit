@@ -522,28 +522,54 @@ def render_star_detail(conn):
                     if item.get("orbital_period") is not None else "Unknown"
                 ),
             })
-        st.dataframe(
-            pd.DataFrame(planet_rows),
+        planet_frame = pd.DataFrame(planet_rows)
+        planet_event = st.dataframe(
+            planet_frame,
             hide_index=True,
             use_container_width=True,
+            on_select="rerun",
+            selection_mode="single-cell",
+            key=f"star_planets_{star['star_id']}",
         )
+        if _selected_cell(planet_event) is not None:
+            selected_planet = planets[_selected_cell(planet_event)[0]]
+            planet_record = dict(zip(pcols, selected_planet))
+            _open_record("planet", [planet_record["star_id"], planet_record["planet_letter"]])
     else:
         st.info("No known planets are currently recorded for this star.")
 
     st.subheader(f"Images ({len(images)})")
     if images:
-        cards=st.columns(3)
-        for i,row in enumerate(images):
-            item=dict(zip(icols,row))
-            path=_image_path(Path(__file__).resolve().parents[1],item.get("file_path"))
-            with cards[i%3]:
-                _show_image(path,f"Image ID: {item.get('image_id')}")
-                st.caption("User Upload" if str(item.get("file_path","")).startswith("uploaded_star_images/") else "Reference Image")
-                if st.button("View Image Details",key=f"star_image_{item.get('image_id')}"):
-                    st.session_state["detail"]=("image",[item.get("image_id")])
-                    st.query_params["page"]="Record Details"
-                    st.rerun()
-    else: st.info("No images are currently associated with this star.")
+        image_frame = pd.DataFrame([
+            {
+                "Image ID": item.get("image_id"),
+                "File": Path(str(item.get("file_path") or "")).name,
+                "Type": "User Upload" if str(item.get("file_path","")).startswith("uploaded_star_images/") else "Reference Image",
+                "Uploaded": item.get("upload_time"),
+            }
+            for item in (dict(zip(icols, row)) for row in images)
+        ])
+        image_event = st.dataframe(
+            image_frame,
+            hide_index=True,
+            use_container_width=True,
+            on_select="rerun",
+            selection_mode="single-cell",
+            key=f"star_images_{star['star_id']}",
+        )
+        selected_image = _selected_cell(image_event)
+        if selected_image is not None:
+            selected_image_record = dict(zip(icols, images[selected_image[0]]))
+            _open_record("image", [selected_image_record["image_id"]])
+
+        preview_columns = st.columns(3)
+        for index, row in enumerate(images):
+            item = dict(zip(icols, row))
+            path = _image_path(Path(__file__).resolve().parents[1], item.get("file_path"))
+            with preview_columns[index % 3]:
+                _show_image(path, f"Image ID: {item.get('image_id')}")
+    else:
+        st.info("No images are currently associated with this star.")
 
 def render_upload(conn, root):
     st.title("Upload Star Image")
