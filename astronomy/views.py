@@ -180,7 +180,7 @@ def render_browser(conn):
                 st.query_params["page"]="Star Details"
             else:
                 st.session_state["detail"]=(table,key_rows[chosen][1])
-                st.session_state["generic_detail"]=True
+                st.query_params["page"]="Record Details"
             st.rerun()
     else: st.info("No records match the current search.")
     if st.session_state.pop("generic_detail",False):
@@ -293,7 +293,7 @@ def render_generic_detail(conn,table,key_values):
                     key=f"out_{table}_{source_col}_{value}"
                 ):
                     st.session_state["detail"]=(target,target_values)
-                    st.session_state["generic_detail"]=True
+                    st.query_params["page"]="Record Details"
                     st.rerun()
 
     for source,col,value,_ in incoming:
@@ -365,7 +365,7 @@ def render_generic_detail(conn,table,key_values):
                         st.query_params["page"]="Star Details"
                     else:
                         st.session_state["detail"]=(source,choices[selected][1])
-                        st.session_state["generic_detail"]=True
+                        st.query_params["page"]="Record Details"
                     st.rerun()
 
 def render_star_detail(conn):
@@ -419,6 +419,28 @@ def render_star_detail(conn):
             cur.execute("SELECT system_id,name FROM starsystem WHERE system_id=%s", (star["system_id"],))
             system = cur.fetchone()
     st.caption(constellation_name + (f" · {star.get('class_code')}" if star.get('class_code') else ""))
+
+    # Restore clickable relationships from the original Flask star detail page.
+    link_columns = st.columns(3)
+    if constellation:
+        with link_columns[0]:
+            if st.button(f"Open Constellation: {constellation[0]}", key=f"star_constellation_{star['star_id']}"):
+                st.session_state["detail"] = ("constellation", [star["constellation_abbreviation"]])
+                st.query_params["page"] = "Record Details"
+                st.rerun()
+    if spectral and star.get("class_code"):
+        with link_columns[1]:
+            if st.button(f"Open Spectral Class: {star['class_code']}", key=f"star_spectral_{star['star_id']}"):
+                st.session_state["detail"] = ("spectralclass", [star["class_code"]])
+                st.query_params["page"] = "Record Details"
+                st.rerun()
+    if system:
+        with link_columns[2]:
+            if st.button(f"Open Star System: {system[1] or f'System #{system[0]}'}", key=f"star_system_{star['star_id']}"):
+                st.session_state["detail"] = ("starsystem", [system[0]])
+                st.query_params["page"] = "Record Details"
+                st.rerun()
+
     st.markdown('<div class="astro-card">',unsafe_allow_html=True)
     st.subheader("Physical Properties")
     physical = [
@@ -502,10 +524,8 @@ def render_star_detail(conn):
                 _show_image(path,f"Image ID: {item.get('image_id')}")
                 st.caption("User Upload" if str(item.get("file_path","")).startswith("uploaded_star_images/") else "Reference Image")
                 if st.button("View Image Details",key=f"star_image_{item.get('image_id')}"):
-                    st.session_state["table_override"]="image"
                     st.session_state["detail"]=("image",[item.get("image_id")])
-                    st.session_state["generic_detail"]=True
-                    st.query_params["page"]="Stars DB"
+                    st.query_params["page"]="Record Details"
                     st.rerun()
     else: st.info("No images are currently associated with this star.")
 
