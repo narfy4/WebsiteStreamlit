@@ -562,7 +562,10 @@ def render_star_detail(conn):
     ]
     physical_frame = pd.DataFrame([{"Property":k,"Value":v} for k,v in physical])
     physical_event = st.dataframe(
-        physical_frame, hide_index=True, use_container_width=True,
+        physical_frame.style.apply(
+            lambda row: ["", "background-color: #f1e8fb; color: #63339a; font-weight: 700; text-decoration: underline;"] if row.name == 5 else ["", ""],
+            axis=1),
+        hide_index=True, use_container_width=True,
         on_select="rerun", selection_mode="single-cell",
         key=f"star_physical_properties_{star['star_id']}")
     selected_physical = _selected_cell(physical_event)
@@ -577,7 +580,10 @@ def render_star_detail(conn):
     ]
     position_frame = pd.DataFrame([{"Property":k,"Value":v} for k,v in position])
     position_event = st.dataframe(
-        position_frame, hide_index=True, use_container_width=True,
+        position_frame.style.apply(
+            lambda row: ["", "background-color: #f1e8fb; color: #63339a; font-weight: 700; text-decoration: underline;"] if row.name == 2 else ["", ""],
+            axis=1),
+        hide_index=True, use_container_width=True,
         on_select="rerun", selection_mode="single-cell",
         key=f"star_position_{star['star_id']}")
     selected_position = _selected_cell(position_event)
