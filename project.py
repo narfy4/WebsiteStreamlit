@@ -4,6 +4,8 @@ import os
 import subprocess
 import sys
 import venv
+from datetime import datetime
+import shutil
 
 
 ROOT = Path(__file__).resolve().parent
@@ -78,6 +80,105 @@ def _setup_project() -> int:
     return 0
 
 
+
+def _find_pg_dump() -> str | None:
+    """Find pg_dump from PATH or common Windows PostgreSQL install locations."""
+    executable = shutil.which("pg_dump")
+    if executable:
+        return executable
+
+    if os.name == "nt":
+        install_root = Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "PostgreSQL"
+        candidates = list(install_root.glob("*/bin/pg_dump.exe"))
+        if candidates:
+            def version_key(path: Path):
+                version = path.parent.parent.name
+                return tuple(int(part) if part.isdigit() else 0 for part in version.split("."))
+            return str(sorted(candidates, key=version_key, reverse=True)[0])
+
+    return None
+
+
+def _export_database() -> int:
+    """Export a full PostgreSQL backup plus separate schema and data SQL files."""
+    from dotenv import dotenv_values
+
+    if not ENV_FILE.is_file():
+        print("Missing .env configuration. Run: python project.py setup")
+        return 1
+
+    pg_dump = _find_pg_dump()
+    if not pg_dump:
+        print("Could not find pg_dump.")
+        print("Install the PostgreSQL command-line tools or add PostgreSQL's bin folder to PATH.")
+        return 1
+
+    settings = dotenv_values(ENV_FILE)
+    database = settings.get("POSTGRES_DB") or "astronomy_db"
+    host = settings.get("POSTGRES_HOST") or "localhost"
+    port = str(settings.get("POSTGRES_PORT") or "5432")
+    username = settings.get("POSTGRES_USER") or "postgres"
+    password = settings.get("POSTGRES_PASSWORD") or ""
+
+    export_dir = ROOT / "exports"
+    export_dir.mkdir(parents=True, exist_ok=True)
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    backup_file = export_dir / f"{database}_{timestamp}.dump"
+    schema_file = export_dir / "schema.sql"
+    data_file = export_dir / "insertion.sql"
+
+    connection_args = [
+        "--host", host,
+        "--port", port,
+        "--username", username,
+        "--dbname", database,
+        "--no-owner",
+        "--no-privileges",
+    ]
+    command_env = os.environ.copy()
+    if password:
+        command_env["PGPASSWORD"] = password
+
+    exports = [
+        ("Complete database backup", ["--format=custom", "--file", str(backup_file)]),
+        ("Schema SQL", ["--schema-only", "--file", str(schema_file)]),
+        ("Data insertion SQL", ["--data-only", "--file", str(data_file)]),
+    ]
+
+    print("\\nExporting PostgreSQL database")
+    print("==============================")
+    print(f"Database: {database}")
+    print(f"Server:   {host}:{port}")
+    print(f"Output:   {export_dir}")
+
+    try:
+        for label, export_args in exports:
+            print(f"\\nCreating {label}...")
+            subprocess.run(
+                [pg_dump, *connection_args, *export_args],
+                cwd=ROOT,
+                env=command_env,
+                check=True,
+            )
+    except subprocess.CalledProcessError as exc:
+        print(f"\\nExport failed with pg_dump exit code {exc.returncode}.")
+        print("Check the PostgreSQL connection settings and database permissions.")
+        return exc.returncode or 1
+    except OSError as exc:
+        print(f"\\nCould not run pg_dump: {exc}")
+        return 1
+
+    print("\\nDatabase exports completed:")
+    print(f"  Full backup: {backup_file}")
+    print(f"  Schema:      {schema_file}")
+    print(f"  Data SQL:    {data_file}")
+    print("\\nThe source database was not modified.")
+    print("Keep these exports private: they may contain account details and password hashes.")
+    print("The SQL data export uses PostgreSQL COPY statements and can be restored with psql.")
+    print("Uploaded image files are stored separately from PostgreSQL and are not included.")
+    return 0
+
+
 def _run_project() -> int:
     """Launch Streamlit using the project's virtual environment."""
     python_executable = _venv_python()
@@ -104,19 +205,24 @@ def _run_project() -> int:
 
 def _handle_project_command() -> bool:
     """Handle setup/install/run commands before Streamlit app initialization."""
-    commands = {"setup", "install", "run"}
+    commands = {"setup", "install", "export", "run"}
     if len(sys.argv) < 2 or sys.argv[1].lower() not in commands:
         if len(sys.argv) > 1 and sys.argv[1] in {"--help", "-h", "help"}:
             print("Astronomy Database master setup/run script")
             print("  python project.py setup   Create .venv, install packages, create .env")
             print("  python project.py install Alias for setup")
+            print("  python project.py export  Export full backup, schema.sql, and insertion.sql")
             print("  python project.py run     Launch the Streamlit application")
             return True
         return False
 
     command = sys.argv[1].lower()
     try:
-        exit_code = _setup_project() if command in {"setup", "install"} else _run_project()
+        exit_code = (
+            _setup_project() if command in {"setup", "install"}
+            else _export_database() if command == "export"
+            else _run_project()
+        )
     except subprocess.CalledProcessError as exc:
         print(f"\nA setup command failed with exit code {exc.returncode}.")
         exit_code = exc.returncode or 1
