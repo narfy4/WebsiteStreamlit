@@ -11,9 +11,9 @@ the required dependencies, install the separate native PostgreSQL service,
 create the project's local `astronomy_db` database, and restore this backup.
 
 After setup, run `py project.py` whenever you want to launch the Streamlit
-application. The project.py launcher starts the existing project PostgreSQL service and
-then starts Streamlit; it does not reinstall dependencies or restore the
-database.
+application. The `project.py` launcher starts the existing project PostgreSQL
+service and then starts Streamlit; it does not reinstall dependencies or
+restore the database.
 
 The PostgreSQL service and data directory are separate from any existing
 PostgreSQL installation or database on the computer. Local generated
