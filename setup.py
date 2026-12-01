@@ -91,17 +91,34 @@ def _export_database() -> int:
     if not ENV_FILE.is_file():
         print("Missing .env configuration. Run: py setup.py")
         return 1
-    pg_dump = _find_pg_tool("pg_dump")
+    local_state = None
+    if LOCAL_DATABASE_STATE.is_file():
+        try:
+            local_state = json.loads(LOCAL_DATABASE_STATE.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            print("Could not read .local-postgres.json. Run py setup.py to repair the local database setup.")
+            return 1
+
+    if local_state:
+        install_dir = Path(local_state["install_dir"])
+        pg_dump = _find_pg_tool("pg_dump", install_dir)
+        database = "astronomy_db"
+        host = "127.0.0.1"
+        port = str(local_state["port"])
+        username = local_state.get("username") or "postgres"
+        password = local_state["password"]
+    else:
+        pg_dump = _find_pg_tool("pg_dump")
+        settings = dotenv_values(ENV_FILE)
+        database = settings.get("POSTGRES_DB") or "astronomy_db"
+        host = settings.get("POSTGRES_HOST") or "localhost"
+        port = str(settings.get("POSTGRES_PORT") or "5432")
+        username = settings.get("POSTGRES_USER") or "postgres"
+        password = settings.get("POSTGRES_PASSWORD") or ""
+
     if not pg_dump:
         print("Could not find pg_dump. Install PostgreSQL command-line tools first.")
         return 1
-
-    settings = dotenv_values(ENV_FILE)
-    database = settings.get("POSTGRES_DB") or "astronomy_db"
-    host = settings.get("POSTGRES_HOST") or "localhost"
-    port = str(settings.get("POSTGRES_PORT") or "5432")
-    username = settings.get("POSTGRES_USER") or "postgres"
-    password = settings.get("POSTGRES_PASSWORD") or ""
 
     export_dir = ROOT / "exports"
     export_dir.mkdir(parents=True, exist_ok=True)
