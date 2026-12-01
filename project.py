@@ -1,157 +1,109 @@
 from pathlib import Path
+import json
+import os
+import subprocess
+import sys
+import time
+
 
 ROOT = Path(__file__).resolve().parent
-
-import psycopg2
-import pandas as pd
-import streamlit as st
-
-from astronomy.db import get_connection, table_counts, TABLE_LABELS
-from astronomy.auth import current_user, render_auth_page
-from astronomy.queries import render_database_queries
-from astronomy.views import (
-    render_browser,
-    render_star_detail,
-    render_generic_detail,
-    render_upload,
-)
-from astronomy.theme import (
-    inject_original_styles,
-    render_navigation,
-    render_footer,
-)
-
-st.set_page_config(
-    page_title="Astronomy Database",
-    page_icon="✦",
-    layout="wide",
-    initial_sidebar_state="collapsed",
-)
-
-inject_original_styles(ROOT)
-page = render_navigation()
-
-try:
-    with get_connection() as conn:
-
-        user = current_user(conn)
-
-        if page in {"Login", "Register", "Logout"}:
-            render_auth_page(conn, page)
-
-        elif page == "Home":
-            st.markdown(
-                """
-                <div class="site-page-title">
-                    <h1>Astronomy Database</h1>
-                    <p>
-                        Explore stars, planetary systems, astronomical catalogs,
-                        observatories, and image-identification results.
-                    </p>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-
-            counts = table_counts(conn)
-            total = sum(counts.values())
-
-            c1, c2, c3, c4 = st.columns(4)
-
-            c1.metric("Total Records", f"{total:,}")
-            c2.metric("Stars", f"{counts.get('star', 0):,}")
-            c3.metric("Catalog Entries", f"{counts.get('starcatalog', 0):,}")
-            c4.metric("Images", f"{counts.get('image', 0):,}")
-
-            st.markdown(
-                '<h2 class="site-section-title">Database Overview</h2>',
-                unsafe_allow_html=True,
-            )
-
-            overview = pd.DataFrame(
-                [
-                    {
-                        "Table": TABLE_LABELS.get(name, name),
-                        "Records": count,
-                    }
-                    for name, count in counts.items()
-                ]
-            )
-
-            overview["Table"] = overview["Table"].map(lambda value: f"↗ {value}")
-            st.caption("↗ Select a highlighted table name to open it in Browse Database.")
-            overview_event = st.dataframe(
-                overview.style.apply(
-                    lambda column: [
-                        "background-color: #f1e8fb; color: #63339a; font-weight: 700; text-decoration: underline;"
-                    ] * len(column) if column.name == "Table" else [""] * len(column),
-                    axis=0,
-                ),
-                hide_index=True,
-                use_container_width=True,
-                on_select="rerun",
-                selection_mode="single-cell",
-                key="database_overview_tables",
-            )
-            if overview_event.selection.cells:
-                cell = overview_event.selection.cells[0]
-                selected_cell = (cell.get("row"), cell.get("column")) if isinstance(cell, dict) else tuple(cell)
-                selection_state_key = "_handled_table_selection_database_overview_tables"
-                if st.session_state.get(selection_state_key) != selected_cell:
-                    st.session_state[selection_state_key] = selected_cell
-                    selected_table_index = selected_cell[0]
-                    selected_table = list(counts.keys())[selected_table_index]
-                    st.session_state["table_override"] = selected_table
-                    st.query_params["page"] = "Stars DB"
-                    st.rerun()
+VENV_DIR = ROOT / ".venv"
+STATE_FILE = ROOT / ".local-postgres.json"
+SERVICE_NAME = "AstronomyPostgreSQL18"
 
 
-        elif page == "Database Queries":
-            render_database_queries(conn)
+def main() -> int:
+    if os.name != "nt":
+        print("The run script currently supports Windows.")
+        return 1
 
-        elif page == "Stars DB":
-            render_browser(conn)
+    if not STATE_FILE.is_file():
+        print("Project setup has not been completed.")
+        print("Run this first: py setup.py")
+        return 1
 
-        elif page == "Star Details":
-            render_star_detail(conn)
+    if not (VENV_DIR / "Scripts" / "python.exe").is_file():
+        print("The project Python environment is missing.")
+        print("Run this first: py setup.py")
+        return 1
 
-        elif page == "Record Details":
-            detail = st.session_state.get("detail")
-            if detail:
-                render_generic_detail(conn, *detail)
-            else:
-                st.warning("No database record was selected.")
-                if st.button("Browse Database"):
-                    st.query_params["page"] = "Stars DB"
-                    st.rerun()
+    try:
+        state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+        service_name = state["service_name"]
+        port = int(state["port"])
+        password = state["password"]
+        database_restored = state.get("database_restored") is True
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print(f"Could not read the local PostgreSQL setup information: {exc}")
+        print("Run py setup.py again to repair the setup.")
+        return 1
 
-        elif page == "Upload Image":
-            if user is None:
-                st.warning("You must sign in to upload astronomical images.")
-                left, right = st.columns(2)
-                if left.button("Sign In", use_container_width=True):
-                    st.query_params["page"] = "Login"
-                    st.rerun()
-                if right.button("Create Account", use_container_width=True):
-                    st.query_params["page"] = "Register"
-                    st.rerun()
-            else:
-                render_upload(conn, ROOT)
+    if not database_restored:
+        print("The astronomy database has not been restored yet.")
+        print("Run this first: py setup.py")
+        return 1
 
-except psycopg2.OperationalError as exc:
-    st.error("Could not connect to the astronomy database.")
-    st.exception(exc)
-    st.info(
-        "Check the PostgreSQL settings in your .env file "
-        "and confirm that PostgreSQL is running."
+    service_status = subprocess.run(
+        ["sc.exe", "query", service_name],
+        capture_output=True,
+        text=True,
+    )
+    if service_status.returncode != 0:
+        print(f"Could not find the PostgreSQL Windows service: {service_name}")
+        print("Run py setup.py again to repair the setup.")
+        return 1
+
+    if "RUNNING" not in service_status.stdout:
+        print(f"Starting PostgreSQL service '{service_name}'...")
+        start = subprocess.run(["sc.exe", "start", service_name], capture_output=True, text=True)
+        if start.returncode != 0 and "RUNNING" not in start.stdout:
+            print("Could not start PostgreSQL. Open Windows Services and start the AstronomyPostgreSQL18 service.")
+            if start.stderr.strip():
+                print(start.stderr.strip())
+            if start.stdout.strip():
+                print(start.stdout.strip())
+            return 1
+
+    pg_isready = Path(state["install_dir"]) / "bin" / "pg_isready.exe"
+    if not pg_isready.is_file():
+        print(f"PostgreSQL readiness tool was not found: {pg_isready}")
+        return 1
+
+    print("Waiting for PostgreSQL...")
+    ready = False
+    for _ in range(60):
+        check = subprocess.run(
+            [str(pg_isready), "-h", "127.0.0.1", "-p", str(port), "-U", "postgres", "-d", "astronomy_db"],
+            capture_output=True,
+            text=True,
+        )
+        if check.returncode == 0:
+            ready = True
+            break
+        time.sleep(1)
+
+    if not ready:
+        print("PostgreSQL did not become ready. Check the Windows service and try again.")
+        return 1
+
+    app_env = os.environ.copy()
+    app_env.update({
+        "POSTGRES_HOST": "127.0.0.1",
+        "POSTGRES_PORT": str(port),
+        "POSTGRES_DB": "astronomy_db",
+        "POSTGRES_USER": "postgres",
+        "POSTGRES_PASSWORD": password,
+    })
+
+    python_executable = VENV_DIR / "Scripts" / "python.exe"
+    print("\nStarting Astronomy Database in Streamlit...")
+    print("Press Ctrl+C to stop Streamlit. PostgreSQL remains installed as a Windows service.")
+    return subprocess.call(
+        [str(python_executable), "-m", "streamlit", "run", str(ROOT / "streamlit_app.py")],
+        cwd=ROOT,
+        env=app_env,
     )
 
-except psycopg2.Error as exc:
-    st.error("A PostgreSQL query or database operation failed.")
-    st.exception(exc)
 
-except Exception as exc:
-    st.error("An unexpected application error occurred while rendering this page.")
-    st.exception(exc)
-
-render_footer()
+if __name__ == "__main__":
+    raise SystemExit(main())
