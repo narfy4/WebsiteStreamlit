@@ -16,6 +16,7 @@ from PIL import Image, ImageOps
 from ml.detect_stars import detect_stars
 from ml.match_stars import MODEL_NAME, MODEL_VERSION, SETTINGS, Catalog, identify
 from ml.fits_identification import identify_fits
+from ml.sep_fits_fallback import identify_fits_with_sep
 
 MAX_WORKING_WIDTH = 1600
 _catalog: Catalog | None = None
@@ -188,6 +189,13 @@ def identify_upload(conn, image_id, selected_star_id, image_path,
 
     if is_fits:
         result = identify_fits(image_path, catalog, selected_star_id)
+        # Preserve the original Flask FITS detector as the primary path.
+        # If it finds zero sources, try the legacy SEP FITS implementation
+        # retained from app/star_identification.py.
+        if not result.get("solved") and result.get("detections", 0) == 0:
+            fallback = identify_fits_with_sep(image_path, catalog, selected_star_id)
+            if fallback.get("solved"):
+                result = fallback
         model_name = "FITS WCS Star Matcher"
         model_version = "1.0"
         scale = 1.0
