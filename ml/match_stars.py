@@ -94,6 +94,12 @@ class Catalog:
         con.close()
         return cls(rows)
 
+    @classmethod
+    def from_postgres(cls, mag_limit=SETTINGS["catalog_mag_limit"]):
+        """Load the same catalog directly from the Streamlit PostgreSQL database."""
+        from ml.postgres_catalog import fetch_match_catalog_rows
+        return cls(fetch_match_catalog_rows(mag_limit))
+
 
 # ----------------------------------------------------------------------------
 # Projection helpers. "Plane" coordinates: pixels from the image center,
@@ -505,10 +511,12 @@ def main():
                         help="rough image center in degrees")
     parser.add_argument("--fov", type=float, required=True, help="rough horizontal field of view (deg)")
     parser.add_argument("--db", type=Path, default=DEFAULT_DB)
+    parser.add_argument("--postgres", action="store_true", help="load the catalog from PostgreSQL using .env")
     parser.add_argument("--json", action="store_true", help="print the full result as JSON")
     args = parser.parse_args()
 
-    result = identify_image(args.image, args.center[0], args.center[1], args.fov, Catalog.from_sqlite(args.db))
+    catalog = Catalog.from_postgres() if args.postgres else Catalog.from_sqlite(args.db)
+    result = identify_image(args.image, args.center[0], args.center[1], args.fov, catalog)
     if args.json:
         print(json.dumps(result, indent=1, ensure_ascii=False))
         return
