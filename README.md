@@ -1,25 +1,49 @@
 # Astronomy Database — Streamlit
 
-This is a Streamlit recreation of the astronomy portion of `narfy4/Website`.
-It connects directly to the existing PostgreSQL `astronomy_db` database through
-Psycopg2. It does not create, migrate, or delete database tables.
+This is a Streamlit frontend for the astronomy portion of `narfy4/Website`.
+It uses the existing PostgreSQL `astronomy_db` database through Psycopg2.
+It does not create, migrate, or delete database tables.
+
+## Preserved astronomy backend
+
+The original `ml/` package is copied byte-for-byte from the Flask repository:
+
+- `ml/detect_stars.py`: original background estimation, Gaussian matched-filter,
+  local-peak detection, hot-pixel rejection, centroiding, and flux measurement.
+- `ml/match_stars.py`: original geometric pair-matching plate solver, iterative
+  refinement, selected-star anchor constraint, and confidence calculations.
+- `ml/fits_identification.py`: original FITS/WCS identification implementation.
+- `ml/render_sky.py`: synthetic sky-image and ground-truth generator.
+- `ml/evaluate_detector.py` and `ml/evaluate_matcher.py`: original evaluation tools.
+
+`astronomy/identification.py` is the Streamlit/PostgreSQL adapter for the original
+Flask `app/identification.py` workflow. It retains the original image-size limit,
+magnitude-limited catalog, raster detector and pair matcher, FITS WCS matching,
+selected-star verification, model-version records, per-star confidence values,
+image solution metadata, and prior-upload radial-profile comparisons. Only the
+database access and UI integration have been adapted to Psycopg2 and Streamlit.
 
 ## Features
 
-- Dashboard with live counts for all 14 astronomy tables.
-- Browse, search, sort, and paginate database records.
-- iM: NurD toggle to expose every field in the selected table.
-- Open record details and navigate through outgoing and incoming foreign-key relationships.
-- Star details with physical properties, celestial coordinates, catalog designations,
+- Browse all 14 astronomy tables with search, sort, pagination, and the iM: NurD
+  all-fields toggle.
+- Record details with outgoing and incoming foreign-key navigation.
+- Star details with physical properties, coordinates, catalog designations,
   planets, and associated image gallery.
 - Image detail pages with previews and saved identification results.
 - Upload PNG, JPG, JPEG, GIF, WEBP, and FITS images (10 MB maximum).
-- FITS WCS extraction, SEP source detection, HYG catalog matching, and result storage.
-- Astrometry.net plate-solving for raster images, followed by the same identification pipeline.
+- FITS files are identified from their embedded celestial WCS.
+- Raster images use the original geometric matcher and require approximate
+  center RA, center Dec, and horizontal field of view.
+- The selected catalog star is used as an anchor. As in the original Flask
+  workflow, an upload is retained only if identification succeeds and the
+  selected star is found.
+- Successful results are stored in the existing `image`,
+  `identificationresult`, and `mlmodelversion` tables.
 
-Streamlit uses a different rendering and interaction model from Flask, so exact
-pixel-for-pixel reproduction of the original site is not possible with native
-Streamlit widgets. The original CSS assets are reused where possible.
+Streamlit has a different rendering and interaction model from Flask, so exact
+pixel-for-pixel reproduction is not possible with native Streamlit widgets.
+Original CSS assets are reused where possible.
 
 ## Setup (Windows PowerShell)
 
@@ -38,10 +62,7 @@ Streamlit widgets. The original CSS assets are reused where possible.
    python -m pip install -r requirements.txt
    ```
 
-4. Copy `.env.example` to `.env` and enter your PostgreSQL password.
-   For JPG/PNG/GIF/WEBP plate-solving, also enter your Astrometry.net API key
-   as `ASTROMETRY_API_KEY`. FITS files with valid celestial WCS do not need
-   the Astrometry.net key.
+4. Copy `.env.example` to `.env` and enter your PostgreSQL connection values.
 5. Run the application:
 
    ```powershell
@@ -51,19 +72,17 @@ Streamlit widgets. The original CSS assets are reused where possible.
 ## Database
 
 Defaults to localhost:5432, database `astronomy_db`, user `postgres`.
-Override these values in `.env`. Database writes are limited to new image
-metadata and image-identification results; the application does not alter the
-database schema or existing catalog records.
+Override these values in `.env`. The application does not alter the database
+schema or existing catalog records.
 
-## Image identification
+## ML development tools
 
-- FITS: reads celestial WCS from the FITS header, detects sources with SEP,
-  converts detections to sky coordinates, and matches them against catalog stars
-  within 10 arcseconds.
-- Raster: submits the image privately to Astrometry.net, downloads the solved
-  FITS image, and runs the same source-detection and matching process.
-- Matches are stored in the existing `identificationresult` table using
-  `model_version_id=1`. The displayed confidence score is a positional heuristic
-  (`1 - separation / 10 arcseconds`), not a calibrated probability.
+The original detector and matcher evaluation scripts are retained in `ml/`.
+They were originally written to use the project's SQLite demo catalog
+(`demo_data/astronomy_hyg.db`). The web application's identification adapter
+instead loads the magnitude-limited catalog from the existing PostgreSQL
+database. The synthetic generator and evaluation scripts are preserved as
+original source; their command-line catalog setup still needs a PostgreSQL
+adapter before they can be run directly from this Streamlit repository.
 
 The original Flask project is not modified by this package.
