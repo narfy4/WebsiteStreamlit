@@ -258,6 +258,35 @@ def render_generic_detail(conn,table,key_values):
         if rows:
             st.markdown(f"#### Related {TABLE_LABELS.get(source,source)}")
             frame=pd.DataFrame(rows,columns=names)
+            # The Flask detail page also exposed the other records linked
+            # from each related row; preserve that context in the Streamlit view.
+            foreign_keys=get_foreign_keys(conn,source)
+            reference_labels=[]
+            for _,related_row in frame.iterrows():
+                labels=[]
+                for fk_source,fk_column,target_table,target_column in foreign_keys:
+                    value=related_row.get(fk_column)
+                    if value is None or pd.isna(value):
+                        continue
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            sql.SQL("SELECT * FROM {} WHERE {}=%s LIMIT 1").format(
+                                sql.Identifier(target_table),sql.Identifier(target_column)
+                            ),
+                            (value,)
+                        )
+                        target_row=cur.fetchone()
+                        target_names=[d.name for d in cur.description] if target_row else []
+                    if target_row:
+                        target_item=dict(zip(target_names,target_row))
+                        target_label=next(
+                            (str(target_item[field]) for field in ("name","designation","class_code","abbreviation","model_name")
+                             if target_item.get(field) is not None),
+                            str(value)
+                        )
+                        labels.append(f"{TABLE_LABELS.get(target_table,target_table)}: {target_label}")
+                reference_labels.append(" · ".join(labels) if labels else "None")
+            frame["Related References"]=reference_labels
             st.dataframe(frame,use_container_width=True,hide_index=True)
             source_keys=get_keys(conn,source)
             choices=[]
