@@ -120,28 +120,50 @@ Sirius upload fixtures are also retained. New user uploads are stored under
 intentionally added. Existing database image records resolve by their original
 relative `file_path` values when the corresponding local files are present.
 
-## Setup (Windows PowerShell)
+## Setup, installation, and launch
 
-1. Create and activate a virtual environment:
+The master setup/run commands are built into `project.py`. From the repository
+root in Windows PowerShell:
 
-   ```powershell
-   py -m venv .venv
-   .\.venv\Scripts\Activate.ps1
-   ```
-
-2. Install dependencies:
+1. Pull the latest project changes:
 
    ```powershell
-   python -m pip install -r requirements.txt
+   git pull origin main
    ```
 
-3. Copy `.env.example` to `.env` and enter your PostgreSQL connection values.
-4. Run the application:
+2. Create the project virtual environment, install all dependencies, and create
+   `.env` from `.env.example` if it does not already exist:
 
    ```powershell
-   python -m streamlit run project.py
+   py project.py setup
    ```
 
+   `install` is an alias for `setup`:
+
+   ```powershell
+   py project.py install
+   ```
+
+3. Open `.env` and enter the PostgreSQL password and any non-default connection
+   settings. The script never overwrites an existing `.env`.
+
+4. Make sure PostgreSQL is running and the existing `astronomy_db` database is
+   available, then launch the application:
+
+   ```powershell
+   py project.py run
+   ```
+
+The run command launches Streamlit using the project's `.venv`. Stop the server
+with `Ctrl+C`. To see the available commands:
+
+```powershell
+py project.py --help
+```
+
+The setup command does not create, migrate, seed, or modify database tables or
+records. It only prepares the local Python environment, installs the listed
+packages, and creates the local configuration template when needed.
 ## Synthetic database population
 
 The script `scripts/populate_synthetic.py` tops up the 14 astronomy tables
