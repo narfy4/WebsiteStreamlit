@@ -89,7 +89,7 @@ def _export_database() -> int:
     from dotenv import dotenv_values
 
     if not ENV_FILE.is_file():
-        print("Missing .env configuration. Run: py project.py setup")
+        print("Missing .env configuration. Run: py setup.py")
         return 1
     pg_dump = _find_pg_tool("pg_dump")
     if not pg_dump:
