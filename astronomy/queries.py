@@ -65,11 +65,6 @@ def _run_query(conn, query, params=()):
 def render_database_queries(conn):
     """Ten user-triggered SQL interactions using JOIN and/or GROUP BY."""
     st.title("Database Queries")
-    st.write(
-        "Explore related astronomy records using ten database queries. "
-        "Each Run button executes a PostgreSQL query containing a JOIN or GROUP BY."
-    )
-
     tabs = st.tabs([
         "Stars by Constellation",
         "Star Systems",
