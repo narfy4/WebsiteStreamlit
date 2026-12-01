@@ -78,11 +78,20 @@ schema or existing catalog records.
 ## ML development tools
 
 The original detector and matcher evaluation scripts are retained in `ml/`.
-They were originally written to use the project's SQLite demo catalog
-(`demo_data/astronomy_hyg.db`). The web application's identification adapter
-instead loads the magnitude-limited catalog from the existing PostgreSQL
-database. The synthetic generator and evaluation scripts are preserved as
-original source; their command-line catalog setup still needs a PostgreSQL
-adapter before they can be run directly from this Streamlit repository.
+The original SQLite catalog option remains available. A PostgreSQL catalog
+adapter was also added for this repository, so the synthetic generator,
+matcher CLI, and matcher evaluation can use the same existing database by
+passing `--postgres`. For example:
+
+```powershell
+python ml/render_sky.py --count 20 --postgres
+python ml/evaluate_detector.py datasets/synthetic
+python ml/evaluate_matcher.py datasets/synthetic --postgres
+python ml/match_stars.py path\to\image.jpg --center 83.8 -5.4 --fov 30 --postgres
+```
+
+The `--postgres` option reads the same connection variables from `.env` as
+the Streamlit app. The detector evaluation operates on the generated synthetic
+images and does not need a database connection.
 
 The original Flask project is not modified by this package.
