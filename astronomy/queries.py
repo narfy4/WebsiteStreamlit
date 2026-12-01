@@ -63,10 +63,10 @@ def _run_query(conn, query, params=()):
 
 
 def render_database_queries(conn):
-    """Five user-triggered SQL interactions using JOIN and/or GROUP BY."""
+    """Ten user-triggered SQL interactions using JOIN and/or GROUP BY."""
     st.title("Database Queries")
     st.write(
-        "Explore related astronomy records using five database queries. "
+        "Explore related astronomy records using ten database queries. "
         "Each Run button executes a PostgreSQL query containing a JOIN or GROUP BY."
     )
 
@@ -76,6 +76,11 @@ def render_database_queries(conn):
         "Planets",
         "Observations",
         "Catalog Coverage",
+        "Spectral Classes",
+        "Most Observed Stars",
+        "Telescope Activity",
+        "Planets by System",
+        "Stars by Catalog",
     ])
 
     with tabs[0]:
@@ -235,3 +240,147 @@ def render_database_queries(conn):
             _show_query_table(frame, result_key,
                 lambda row, column: ("catalog", [row["catalog_id"]]) if column == "catalog" else None,
                 clickable_columns=("catalog",))
+
+    with tabs[5]:
+        st.subheader("Stars by Spectral Class")
+        st.write("Count cataloged stars in each spectral class.")
+        if st.button("Run Spectral Class Query", key="run_spectral_classes", type="primary"):
+            query = """
+                SELECT sc.class_code, COUNT(s.star_id) AS total_stars
+                FROM spectralclass AS sc
+                LEFT JOIN star AS s ON s.class_code = sc.class_code
+                GROUP BY sc.class_code
+                ORDER BY total_stars DESC, sc.class_code
+            """
+            result_key = "query_results_spectral_classes"
+            st.session_state.pop(f"_handled_table_selection_{result_key}", None)
+            st.session_state[result_key] = _run_query(conn, query)
+        result_key = "query_results_spectral_classes"
+        frame = st.session_state.get(result_key)
+        if frame is not None:
+            st.caption(f"{len(frame):,} spectral classes")
+            _show_query_table(
+                frame, result_key,
+                lambda row, column: ("spectralclass", [row["class_code"]]) if column == "class_code" else None,
+                clickable_columns=("class_code",)
+            )
+
+    with tabs[6]:
+        st.subheader("Most Observed Stars")
+        st.write("Rank stars by the number of observations associated with them.")
+        if st.button("Run Most Observed Stars Query", key="run_most_observed_stars", type="primary"):
+            query = """
+                SELECT s.star_id, s.name AS star_name,
+                       COUNT(DISTINCT os.observation_id) AS observation_count
+                FROM observationstar AS os
+                JOIN star AS s ON s.star_id = os.star_id
+                GROUP BY s.star_id, s.name
+                ORDER BY observation_count DESC, s.name
+                LIMIT 500
+            """
+            result_key = "query_results_most_observed_stars"
+            st.session_state.pop(f"_handled_table_selection_{result_key}", None)
+            st.session_state[result_key] = _run_query(conn, query)
+        result_key = "query_results_most_observed_stars"
+        frame = st.session_state.get(result_key)
+        if frame is not None:
+            st.caption(f"{len(frame):,} stars")
+            _show_query_table(
+                frame, result_key,
+                lambda row, column: ("star", [row["star_id"]]) if column == "star_name" else None,
+                clickable_columns=("star_name",)
+            )
+
+    with tabs[7]:
+        st.subheader("Observation Activity by Telescope")
+        st.write("Compare observation counts across telescopes and their observatories.")
+        if st.button("Run Telescope Activity Query", key="run_telescope_activity", type="primary"):
+            query = """
+                SELECT t.telescope_id, t.name AS telescope,
+                       ob.observatory_id, ob.name AS observatory,
+                       COUNT(o.observation_id) AS observation_count
+                FROM telescope AS t
+                JOIN observatory AS ob ON ob.observatory_id = t.observatory_id
+                LEFT JOIN observation AS o ON o.telescope_id = t.telescope_id
+                GROUP BY t.telescope_id, t.name, ob.observatory_id, ob.name
+                ORDER BY observation_count DESC, t.name
+            """
+            result_key = "query_results_telescope_activity"
+            st.session_state.pop(f"_handled_table_selection_{result_key}", None)
+            st.session_state[result_key] = _run_query(conn, query)
+        result_key = "query_results_telescope_activity"
+        frame = st.session_state.get(result_key)
+        if frame is not None:
+            st.caption(f"{len(frame):,} telescopes")
+            _show_query_table(
+                frame, result_key,
+                lambda row, column: (
+                    ("telescope", [row["telescope_id"]]) if column == "telescope"
+                    else ("observatory", [row["observatory_id"]]) if column == "observatory"
+                    else None
+                ),
+                clickable_columns=("telescope", "observatory")
+            )
+
+    with tabs[8]:
+        st.subheader("Planets by Star System")
+        st.write("Count the known planets hosted by stars in each star system.")
+        if st.button("Run Planets by System Query", key="run_planets_by_system", type="primary"):
+            query = """
+                SELECT ss.system_id, ss.name AS star_system,
+                       COUNT(DISTINCT p.planet_letter) AS planet_count,
+                       COUNT(DISTINCT s.star_id) AS host_star_count
+                FROM starsystem AS ss
+                LEFT JOIN star AS s ON s.system_id = ss.system_id
+                LEFT JOIN planet AS p ON p.star_id = s.star_id
+                GROUP BY ss.system_id, ss.name
+                ORDER BY planet_count DESC, ss.name
+            """
+            result_key = "query_results_planets_by_system"
+            st.session_state.pop(f"_handled_table_selection_{result_key}", None)
+            st.session_state[result_key] = _run_query(conn, query)
+        result_key = "query_results_planets_by_system"
+        frame = st.session_state.get(result_key)
+        if frame is not None:
+            st.caption(f"{len(frame):,} star systems")
+            _show_query_table(
+                frame, result_key,
+                lambda row, column: ("starsystem", [row["system_id"]]) if column == "star_system" else None,
+                clickable_columns=("star_system",)
+            )
+
+    with tabs[9]:
+        st.subheader("Stars by Catalog")
+        st.write("Browse the stars associated with each astronomical catalog.")
+        catalogs = _options(
+            conn, "SELECT name FROM catalog ORDER BY name"
+        )
+        selected = st.selectbox("Catalog", catalogs, key="query_stars_catalog")
+        if st.button("Run Stars by Catalog Query", key="run_stars_by_catalog", type="primary"):
+            query = """
+                SELECT c.catalog_id, c.name AS catalog,
+                       s.star_id, s.name AS star_name,
+                       s.apparent_magnitude, s.distance
+                FROM catalog AS c
+                JOIN starcatalog AS sc ON sc.catalog_id = c.catalog_id
+                JOIN star AS s ON s.star_id = sc.star_id
+                WHERE (%s = 'All' OR c.name = %s)
+                ORDER BY c.name, s.name
+                LIMIT 5000
+            """
+            result_key = f"query_results_stars_catalog_{selected}"
+            st.session_state.pop(f"_handled_table_selection_{result_key}", None)
+            st.session_state[result_key] = _run_query(conn, query, (selected, selected))
+        result_key = f"query_results_stars_catalog_{selected}"
+        frame = st.session_state.get(result_key)
+        if frame is not None:
+            st.caption(f"{len(frame):,} cataloged stars")
+            _show_query_table(
+                frame, result_key,
+                lambda row, column: (
+                    ("catalog", [row["catalog_id"]]) if column == "catalog"
+                    else ("star", [row["star_id"]]) if column == "star_name"
+                    else None
+                ),
+                clickable_columns=("catalog", "star_name")
+            )
