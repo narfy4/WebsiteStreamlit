@@ -22,7 +22,7 @@ def _venv_python() -> Path:
 
 def _setup_project() -> int:
     """Create the local environment, install requirements, and prepare .env."""
-    print("\\nAstronomy Database — project setup")
+    print("\nAstronomy Database — project setup")
     print("==================================")
 
     if sys.version_info < (3, 10):
@@ -30,22 +30,25 @@ def _setup_project() -> int:
         print(f"Detected: {sys.version.split()[0]}")
         return 1
 
-    if sys.prefix != sys.base_prefix:
+    if (
+        sys.prefix != sys.base_prefix
+        and Path(sys.prefix).resolve() == VENV_DIR.resolve()
+    ):
         python_executable = Path(sys.executable)
-        print(f"Using active virtual environment: {python_executable}")
+        print(f"Using project virtual environment: {python_executable}")
     else:
         python_executable = _venv_python()
         if not python_executable.exists():
-            print(f"Creating virtual environment: {VENV_DIR}")
+            print(f"Creating project virtual environment: {VENV_DIR}")
             venv.EnvBuilder(with_pip=True).create(VENV_DIR)
         else:
-            print(f"Using existing virtual environment: {VENV_DIR}")
+            print(f"Using existing project virtual environment: {VENV_DIR}")
 
     if not REQUIREMENTS_FILE.is_file():
         print(f"Missing dependency file: {REQUIREMENTS_FILE}")
         return 1
 
-    print("\\nInstalling Python dependencies...")
+    print("\nInstalling Python dependencies...")
     subprocess.run(
         [str(python_executable), "-m", "pip", "install", "--upgrade", "pip"],
         cwd=ROOT,
@@ -62,16 +65,16 @@ def _setup_project() -> int:
             print(f"Missing environment template: {ENV_EXAMPLE}")
             return 1
         ENV_FILE.write_text(ENV_EXAMPLE.read_text(encoding="utf-8"), encoding="utf-8")
-        print("\\nCreated .env from .env.example.")
+        print("\nCreated .env from .env.example.")
     else:
-        print("\\nExisting .env found; it was not changed.")
+        print("\nExisting .env found; it was not changed.")
 
-    print("\\nSetup complete.")
+    print("\nSetup complete.")
     print("Next:")
     print("  1. Edit .env and enter your PostgreSQL password/settings.")
     print("  2. Start PostgreSQL and make sure the existing astronomy_db database is available.")
     print("  3. Run: python project.py run")
-    print("\\nNo database schema, records, or reference files were changed.")
+    print("\nNo database schema, records, or reference files were changed.")
     return 0
 
 
@@ -115,7 +118,7 @@ def _handle_project_command() -> bool:
     try:
         exit_code = _setup_project() if command in {"setup", "install"} else _run_project()
     except subprocess.CalledProcessError as exc:
-        print(f"\\nA setup command failed with exit code {exc.returncode}.")
+        print(f"\nA setup command failed with exit code {exc.returncode}.")
         exit_code = exc.returncode or 1
     raise SystemExit(exit_code)
 
