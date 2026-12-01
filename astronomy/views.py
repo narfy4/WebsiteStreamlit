@@ -224,7 +224,7 @@ def render_browser(conn):
             selection_mode="single-cell",
             key=f"browse_table_{table}",
         )
-        selected_cell = _selected_cell(table_event)
+        selected_cell = _selected_cell(table_event, f"browse_table_{table}")
         if selected_cell is not None:
             selected_row = selected_cell[0]
             primary_keys = get_keys(conn, table)
@@ -673,8 +673,9 @@ def render_star_detail(conn):
             selection_mode="single-cell",
             key=f"star_planets_{star['star_id']}",
         )
-        if _selected_cell(planet_event, f"star_planets_{star['star_id']}") is not None:
-            selected_planet = planets[_selected_cell(planet_event)[0]]
+        selected_planet_cell = _selected_cell(planet_event, f"star_planets_{star['star_id']}")
+        if selected_planet_cell is not None:
+            selected_planet = planets[selected_planet_cell[0]]
             planet_record = dict(zip(pcols, selected_planet))
             _open_record("planet", [planet_record["star_id"], planet_record["planet_letter"]])
     else:
