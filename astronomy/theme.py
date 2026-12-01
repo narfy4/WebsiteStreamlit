@@ -254,7 +254,7 @@ def render_navigation() -> str:
 
     requested_page = st.query_params.get("page", "Home")
     page_labels = {target: label for label, target in pages.items()}
-    if requested_page not in page_labels and requested_page != "Star Details":
+    if requested_page not in page_labels and requested_page not in {"Star Details", "Record Details"}:
         requested_page = "Home"
 
     # Streamlit buttons preserve the active session while navigating.
