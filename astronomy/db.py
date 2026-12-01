@@ -77,6 +77,7 @@ def get_foreign_keys(conn, table=None):
         ON ccu.constraint_catalog=tc.constraint_catalog
        AND ccu.constraint_schema=tc.constraint_schema
        AND ccu.constraint_name=tc.constraint_name
+       AND ccu.position_in_unique_constraint=kcu.position_in_unique_constraint
       WHERE tc.constraint_type='FOREIGN KEY' AND tc.constraint_schema='public'
     """
     params=()
