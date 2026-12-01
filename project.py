@@ -78,11 +78,27 @@ try:
                 ]
             )
 
-            st.dataframe(
-                overview,
+            overview["Table"] = overview["Table"].map(lambda value: f"↗ {value}")
+            st.caption("↗ Select a highlighted table name to open it in Browse Database.")
+            overview_event = st.dataframe(
+                overview.style.apply(
+                    lambda column: [
+                        "background-color: #f1e8fb; color: #63339a; font-weight: 700; text-decoration: underline;"
+                    ] * len(column) if column.name == "Table" else [""] * len(column),
+                    axis=0,
+                ),
                 hide_index=True,
                 use_container_width=True,
+                on_select="rerun",
+                selection_mode="single-cell",
+                key="database_overview_tables",
             )
+            if overview_event.selection.cells:
+                selected_table_index = overview_event.selection.cells[0][0]
+                selected_table = list(counts.keys())[selected_table_index]
+                st.session_state["table_override"] = selected_table
+                st.query_params["page"] = "Stars DB"
+                st.rerun()
 
 
         elif page == "Database Queries":
