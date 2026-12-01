@@ -560,7 +560,14 @@ def render_star_detail(conn):
         ("Temperature Range", spectral[0] if spectral and spectral[0] else "Unknown"),
         ("Typical Color", spectral[1] if spectral and spectral[1] else "Unknown"),
     ]
-    st.dataframe(pd.DataFrame([{"Property":k,"Value":v} for k,v in physical]),hide_index=True,use_container_width=True)
+    physical_frame = pd.DataFrame([{"Property":k,"Value":v} for k,v in physical])
+    physical_event = st.dataframe(
+        physical_frame, hide_index=True, use_container_width=True,
+        on_select="rerun", selection_mode="single-cell",
+        key=f"star_physical_properties_{star['star_id']}")
+    selected_physical = _selected_cell(physical_event)
+    if selected_physical is not None and selected_physical[0] == 5 and star.get("class_code"):
+        _open_record("spectralclass", [star["class_code"]])
     st.subheader("Position in the Sky")
     position = [
         ("Right Ascension", f"{star['right_ascension']:.6f}°" if star.get("right_ascension") is not None else "Unknown"),
@@ -568,7 +575,14 @@ def render_star_detail(conn):
         ("Constellation", f"{constellation_name} ({star.get('constellation_abbreviation')})" if constellation else constellation_name),
         ("Constellation Area", f"{constellation[2]:.3f} square degrees" if constellation and constellation[2] is not None else "Unknown"),
     ]
-    st.dataframe(pd.DataFrame([{"Property":k,"Value":v} for k,v in position]),hide_index=True,use_container_width=True)
+    position_frame = pd.DataFrame([{"Property":k,"Value":v} for k,v in position])
+    position_event = st.dataframe(
+        position_frame, hide_index=True, use_container_width=True,
+        on_select="rerun", selection_mode="single-cell",
+        key=f"star_position_{star['star_id']}")
+    selected_position = _selected_cell(position_event)
+    if selected_position is not None and selected_position[0] == 2 and constellation:
+        _open_record("constellation", [star["constellation_abbreviation"]])
     st.subheader("Star System")
     if system:
         system_event = st.dataframe(
