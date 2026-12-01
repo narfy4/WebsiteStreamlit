@@ -92,7 +92,7 @@ def render_database_queries(conn):
             """
             frame = _run_query(conn, query, (selected, selected))
             st.caption(f"{len(frame):,} matching stars")
-            _show_query_table(frame, "query_results_constellation",
+            _show_query_table(frame, f"query_results_constellation_{selected}",
                 lambda row, column: ("star", [row["star_id"]]))
 
     with tabs[1]:
@@ -115,7 +115,7 @@ def render_database_queries(conn):
             """
             frame = _run_query(conn, query, (selected, selected))
             st.caption(f"{len(frame):,} associated stars")
-            _show_query_table(frame, "query_results_systems",
+            _show_query_table(frame, f"query_results_systems_{selected}",
                 lambda row, column: ("star", [row["star_id"]]) if column in ("star_name", "star_id") else ("starsystem", [row["system_id"]]))
 
     with tabs[2]:
@@ -139,7 +139,7 @@ def render_database_queries(conn):
             """
             frame = _run_query(conn, query, (selected, selected))
             st.caption(f"{len(frame):,} planets")
-            _show_query_table(frame, "query_results_planets",
+            _show_query_table(frame, f"query_results_planets_{selected}",
                 lambda row, column: ("star", [row["star_id"]]) if column in ("host_star", "star_id") else ("planet", [row["star_id"], row["planet_letter"]]))
 
     with tabs[3]:
@@ -162,7 +162,7 @@ def render_database_queries(conn):
             """
             frame = _run_query(conn, query, (selected, selected))
             st.caption(f"{len(frame):,} observations")
-            _show_query_table(frame, "query_results_observations",
+            _show_query_table(frame, f"query_results_observations_{selected}",
                 lambda row, column: ("telescope", [row["telescope_id"]]) if column in ("telescope", "telescope_id", "telescope_type", "aperture") else (("observatory", [row["observatory_id"]]) if column in ("observatory", "observatory_id") else ("observation", [row["observation_id"]])))
 
     with tabs[4]:
