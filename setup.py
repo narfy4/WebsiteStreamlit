@@ -386,6 +386,13 @@ def _prepare_bundled_database(state: dict) -> bool:
 
 
 def main() -> int:
+    if len(sys.argv) > 1 and sys.argv[1].lower() in {"--export", "export"}:
+        return _export_database()
+    if len(sys.argv) > 1 and sys.argv[1].lower() in {"--help", "-h", "help"}:
+        print("Astronomy Database setup")
+        print("  py setup.py          Install dependencies and native PostgreSQL; restore bundled database")
+        print("  py setup.py --export Export a configured PostgreSQL database")
+        return 0
     if os.name != "nt":
         print("The automated native PostgreSQL setup currently supports Windows.")
         return 1
