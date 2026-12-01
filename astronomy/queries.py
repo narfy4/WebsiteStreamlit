@@ -96,9 +96,14 @@ def render_database_queries(conn):
                 ORDER BY c.name, s.apparent_magnitude NULLS LAST, s.name
                 LIMIT 5000
             """
-            frame = _run_query(conn, query, (selected, selected))
+            result_key = f"query_results_constellation_{selected}"
+            st.session_state.pop(f"_handled_table_selection_{result_key}", None)
+            st.session_state[result_key] = _run_query(conn, query, (selected, selected))
+        result_key = f"query_results_constellation_{selected}"
+        frame = st.session_state.get(result_key)
+        if frame is not None:
             st.caption(f"{len(frame):,} matching stars")
-            _show_query_table(frame, f"query_results_constellation_{selected}",
+            _show_query_table(frame, result_key,
                 lambda row, column: (
                     ("star", [row["star_id"]]) if column == "star_name"
                     else ("constellation", [row["constellation_abbreviation"]]) if column == "constellation"
@@ -124,9 +129,14 @@ def render_database_queries(conn):
                 ORDER BY ss.name, s.name
                 LIMIT 5000
             """
-            frame = _run_query(conn, query, (selected, selected))
+            result_key = f"query_results_systems_{selected}"
+            st.session_state.pop(f"_handled_table_selection_{result_key}", None)
+            st.session_state[result_key] = _run_query(conn, query, (selected, selected))
+        result_key = f"query_results_systems_{selected}"
+        frame = st.session_state.get(result_key)
+        if frame is not None:
             st.caption(f"{len(frame):,} associated stars")
-            _show_query_table(frame, f"query_results_systems_{selected}",
+            _show_query_table(frame, result_key,
                 lambda row, column: (
                     ("star", [row["star_id"]]) if column in ("star_name", "star_id")
                     else ("starsystem", [row["system_id"]]) if column in ("star_system", "system_id")
@@ -153,9 +163,14 @@ def render_database_queries(conn):
                 ORDER BY s.name, p.planet_letter
                 LIMIT 5000
             """
-            frame = _run_query(conn, query, (selected, selected))
+            result_key = f"query_results_planets_{selected}"
+            st.session_state.pop(f"_handled_table_selection_{result_key}", None)
+            st.session_state[result_key] = _run_query(conn, query, (selected, selected))
+        result_key = f"query_results_planets_{selected}"
+        frame = st.session_state.get(result_key)
+        if frame is not None:
             st.caption(f"{len(frame):,} planets")
-            _show_query_table(frame, f"query_results_planets_{selected}",
+            _show_query_table(frame, result_key,
                 lambda row, column: (
                     ("star", [row["star_id"]]) if column in ("host_star", "star_id")
                     else ("planet", [row["star_id"], row["planet_letter"]]) if column == "planet_letter"
@@ -181,9 +196,14 @@ def render_database_queries(conn):
                 ORDER BY o.observation_date DESC
                 LIMIT 5000
             """
-            frame = _run_query(conn, query, (selected, selected))
+            result_key = f"query_results_observations_{selected}"
+            st.session_state.pop(f"_handled_table_selection_{result_key}", None)
+            st.session_state[result_key] = _run_query(conn, query, (selected, selected))
+        result_key = f"query_results_observations_{selected}"
+        frame = st.session_state.get(result_key)
+        if frame is not None:
             st.caption(f"{len(frame):,} observations")
-            _show_query_table(frame, f"query_results_observations_{selected}",
+            _show_query_table(frame, result_key,
                 lambda row, column: (
                     ("observation", [row["observation_id"]]) if column in ("observation_id", "observation_date")
                     else ("telescope", [row["telescope_id"]]) if column in ("telescope", "telescope_id")
@@ -205,8 +225,13 @@ def render_database_queries(conn):
                 GROUP BY c.catalog_id, c.name, c.release_year
                 ORDER BY total_star_entries DESC, c.name
             """
-            frame = _run_query(conn, query)
+            result_key = "query_results_catalogs"
+            st.session_state.pop(f"_handled_table_selection_{result_key}", None)
+            st.session_state[result_key] = _run_query(conn, query)
+        result_key = "query_results_catalogs"
+        frame = st.session_state.get(result_key)
+        if frame is not None:
             st.caption(f"{len(frame):,} catalogs")
-            _show_query_table(frame, "query_results_catalogs",
+            _show_query_table(frame, result_key,
                 lambda row, column: ("catalog", [row["catalog_id"]]) if column == "catalog" else None,
                 clickable_columns=("catalog",))
