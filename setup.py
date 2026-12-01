@@ -134,7 +134,7 @@ def _export_database() -> int:
     exports = [
         ("Complete database backup", ["--format=custom", "--file", str(backup_file)]),
         ("Schema SQL", ["--schema-only", "--file", str(schema_file)]),
-        ("Data insertion SQL", ["--data-only", "--file", str(data_file)]),
+        ("Data insertion SQL", ["--data-only", '--exclude-table-data=public."Users"', "--file", str(data_file)]),
     ]
     print(f"\nExporting {database} from {host}:{port}...")
     try:
@@ -151,7 +151,8 @@ def _export_database() -> int:
     print(f"  Data SQL:    {data_file}")
     print("  Both SQL files are saved beside project.py.")
     print("The source database was not modified.")
-    print("Keep these exports private: they may contain account details and password hashes.")
+    print('The Users table structure is included, but its account rows are excluded from insertion.sql.')
+    print("Keep the full database backup private: it may contain account details and password hashes.")
     print("Uploaded image files are stored separately from PostgreSQL.")
     return 0
 
