@@ -152,7 +152,10 @@ def render_browser(conn):
     direction2_sql="DESC" if direction2=="Descending" else "ASC"
     df,total=fetch_table(conn,table,search_col,search,sort_col,direction_sql,per_page,0,sort_col2,direction2_sql)
     pages=max(1,(total+per_page-1)//per_page)
-    page=st.number_input("Page",min_value=1,max_value=pages,value=1,step=1)
+    page=st.number_input(
+        "Page",min_value=1,max_value=pages,value=1,step=1,
+        key=f"browser_page_{table}_{search}_{search_col}_{sort_col}_{direction}_{sort_col2}_{direction2}_{per_page}",
+    )
     df,total=fetch_table(conn,table,search_col,search,sort_col,direction_sql,per_page,(page-1)*per_page,sort_col2,direction2_sql)
     st.caption(f"Showing {(page-1)*per_page+1 if total else 0:,}–{min(page*per_page,total):,} of {total:,} records")
     if not df.empty:
