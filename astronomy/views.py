@@ -1,0 +1,244 @@
+from pathlib import Path
+import io, uuid
+import streamlit as st
+import pandas as pd
+from psycopg2 import sql
+from astronomy.db import (TABLE_LABELS, ALLOWED_TABLES, get_columns, get_keys,
+    get_foreign_keys, fetch_table, fetch_record, related_records)
+
+DISPLAY_COLUMNS = {
+ "star":["name","right_ascension","declination","apparent_magnitude","absolute_magnitude","distance","temperature","constellation_abbreviation","class_code","system_id"],
+ "starsystem":["name"], "catalog":["name","release_year"], "planet":["star_id","planet_letter","mass","orbital_period"],
+ "constellation":["name","area"], "spectralclass":["class_code","temperature_range","typical_color"],
+ "observation":["observation_date","filter_band","telescope_id"], "observatory":["name","country","altitude"],
+ "telescope":["name","aperture","type","observatory_id"], "image":["file_path","center_right_ascension","center_declination","field_of_view","upload_time"],
+ "identificationresult":["image_id","star_id","confidence_score","detected_right_ascension","detected_declination"],
+ "starcatalog":["star_id","catalog_id","designation"], "observationstar":["observation_id","star_id","measured_magnitude"],
+ "mlmodelversion":["model_name","version"]
+}
+
+def _label(c):
+    return c.replace("_"," ").title()
+
+def _image_path(root, file_path):
+    if not file_path: return None
+    name=Path(str(file_path)).name
+    base=Path(root).resolve().parent
+    if str(file_path).startswith("uploaded_star_images/"):
+        return base/"datasets"/"uploaded_star_images"/name
+    return base/"datasets"/"star_images"/name
+
+def _show_image(path, caption=None):
+    if not path or not path.exists():
+        st.caption("Image file is not present in the local datasets directory.")
+        return
+    if path.suffix.lower() in (".fits",".fit"):
+        try:
+            import numpy as np
+            from astropy.io import fits
+            from astropy.visualization import AsinhStretch, ImageNormalize, PercentileInterval
+            with fits.open(path,memmap=False) as hdul:
+                arr=next((h.data for h in hdul if h.data is not None and h.data.ndim==2),None)
+            if arr is None: raise ValueError("No 2D image plane")
+            arr=np.asarray(arr,dtype="float32")
+            good=arr[np.isfinite(arr)]
+            if not good.size: raise ValueError("No finite pixels")
+            norm=ImageNormalize(good,interval=PercentileInterval(99.5),stretch=AsinhStretch())
+            pix=(np.clip(np.nan_to_num(norm(arr)),0,1)*255).astype("uint8")
+            from PIL import Image
+            st.image(Image.fromarray(pix),caption=caption,use_container_width=True)
+        except Exception as e: st.warning(f"Could not render FITS preview: {e}")
+    else:
+        st.image(str(path),caption=caption,use_container_width=True)
+
+def render_browser(conn):
+    st.title("Astronomy Database")
+    table_options=list(ALLOWED_TABLES)
+    default=st.session_state.pop("table_override","star")
+    if default not in table_options: default="star"
+    table=st.selectbox("Select Table",table_options,index=table_options.index(default),format_func=lambda x:TABLE_LABELS[x])
+    cols=[r[0] for r in get_columns(conn,table)]
+    display_cols=[c for c in DISPLAY_COLUMNS.get(table,cols) if c in cols]
+    nerd=st.toggle("iM: NurD — Show all database fields",value=False)
+    if nerd: display_cols=cols
+    with st.expander("Filters",expanded=True):
+        c1,c2,c3=st.columns([2,1,1])
+        search=c1.text_input("Search")
+        search_col=c2.selectbox("Search by Field",cols,index=cols.index("name") if "name" in cols else 0)
+        sort_col=c3.selectbox("Order By",display_cols or cols,index=0)
+        c4,c5=st.columns([1,1])
+        direction=c4.selectbox("Direction",["Ascending","Descending"])
+        per_page=c5.selectbox("Records per page",[25,50,100],index=1)
+    df,total=fetch_table(conn,table,search_col,search,sort_col,"DESC" if direction=="Descending" else "ASC",per_page,0)
+    pages=max(1,(total+per_page-1)//per_page)
+    page=st.number_input("Page",min_value=1,max_value=pages,value=1,step=1)
+    df,total=fetch_table(conn,table,search_col,search,sort_col,"DESC" if direction=="Descending" else "ASC",per_page,(page-1)*per_page)
+    st.caption(f"Showing {(page-1)*per_page+1 if total else 0:,}–{min(page*per_page,total):,} of {total:,} records")
+    if not df.empty:
+        show=[c for c in display_cols if c in df.columns]
+        st.dataframe(df[show],use_container_width=True,hide_index=True)
+        pks=get_keys(conn,table)
+        st.markdown("#### Open a record")
+        key_rows=[]
+        for _,r in df.iterrows():
+            vals=[r[k] for k in pks]
+            label=" / ".join(str(r.get(c,"")) for c in ["name","designation","class_code","abbreviation","observation_date"] if c in df.columns and pd.notna(r.get(c)))
+            if not label: label=" / ".join(map(str,vals))
+            key_rows.append((label,vals))
+        chosen=st.selectbox("Record",range(len(key_rows)),format_func=lambda i:key_rows[i][0])
+        if st.button("Open Details",type="primary"):
+            st.session_state["detail"]=(table,key_rows[chosen][1])
+            st.session_state["page_override"]="Star Details" if table=="star" else "Browse Database"
+            if table!="star": st.session_state["generic_detail"]=True
+            st.rerun()
+    else: st.info("No records match the current search.")
+    if st.session_state.pop("generic_detail",False):
+        detail=st.session_state.pop("detail",None)
+        if detail: render_generic_detail(conn,*detail)
+
+def render_generic_detail(conn,table,key_values):
+    record=fetch_record(conn,table,key_values)
+    if not record:
+        st.error("Record not found."); return
+    st.divider()
+    st.subheader(f"{TABLE_LABELS.get(table,table)} — Record Details")
+    st.dataframe(pd.DataFrame([record]),use_container_width=True,hide_index=True)
+    outgoing,incoming=related_records(conn,table,record)
+    if outgoing:
+        st.markdown("#### References")
+        for target,col,value,source_col in outgoing:
+            with conn.cursor() as cur:
+                cur.execute(sql.SQL("SELECT * FROM {} WHERE {}=%s LIMIT 1").format(sql.Identifier(target),sql.Identifier(col)),(value,))
+                row=cur.fetchone()
+                if row:
+                    names=[d.name for d in cur.description]
+                    item=dict(zip(names,row))
+                    title=next((str(item[x]) for x in ("name","designation","class_code","abbreviation","model_name") if item.get(x) is not None),str(value))
+                    st.write(f"**{_label(source_col)}:** {TABLE_LABELS.get(target,target)} — {title}")
+    for source,col,value,_ in incoming:
+        with conn.cursor() as cur:
+            cur.execute(sql.SQL("SELECT * FROM {} WHERE {}=%s LIMIT 100").format(sql.Identifier(source),sql.Identifier(col)),(value,))
+            rows=cur.fetchall()
+            names=[d.name for d in cur.description]
+        if rows:
+            st.markdown(f"#### Related {TABLE_LABELS.get(source,source)}")
+            st.dataframe(pd.DataFrame(rows,columns=names),use_container_width=True,hide_index=True)
+
+def render_star_detail(conn):
+    st.title("Star Details")
+    search=st.text_input("Find a star by name or HYG ID")
+    with conn.cursor() as cur:
+        if search:
+            cur.execute("""SELECT star_id,name,hyg_id FROM star
+                WHERE name ILIKE %s OR CAST(hyg_id AS TEXT) ILIKE %s
+                ORDER BY star_id LIMIT 100""",(f"%{search}%",f"%{search}%"))
+        else:
+            cur.execute("""SELECT star_id,name,hyg_id FROM star
+                WHERE name IS NOT NULL ORDER BY apparent_magnitude NULLS LAST LIMIT 100""")
+        stars=cur.fetchall()
+    if not stars:
+        st.info("No matching stars found."); return
+    chosen=st.selectbox("Select Star",stars,format_func=lambda r:f"{r[1] or 'Unnamed Star'} (HYG {r[2]}) — ID {r[0]}")
+    star=fetch_record(conn,"star",[chosen[0]])
+    if not star: return
+    st.header(star.get("name") or "Unnamed Star")
+    constellation=None
+    if star.get("constellation_abbreviation"):
+        with conn.cursor() as cur:
+            cur.execute("SELECT name,abbreviation,area FROM constellation WHERE abbreviation=%s",(star["constellation_abbreviation"],))
+            constellation=cur.fetchone()
+    st.caption((constellation[0] if constellation else star.get("constellation_abbreviation") or "Unknown constellation") + (f" · {star.get('class_code')}" if star.get("class_code") else ""))
+    st.markdown('<div class="astro-card">',unsafe_allow_html=True)
+    st.subheader("Physical Properties")
+    physical=["hyg_id","apparent_magnitude","absolute_magnitude","distance","temperature","class_code"]
+    st.dataframe(pd.DataFrame([{"Property":_label(k),"Value":star.get(k)} for k in physical]),hide_index=True,use_container_width=True)
+    st.subheader("Position in the Sky")
+    pos=["right_ascension","declination","constellation_abbreviation","system_id"]
+    st.dataframe(pd.DataFrame([{"Property":_label(k),"Value":star.get(k)} for k in pos]),hide_index=True,use_container_width=True)
+    st.markdown("</div>",unsafe_allow_html=True)
+    with conn.cursor() as cur:
+        cur.execute("""SELECT sc.designation,c.name FROM starcatalog sc JOIN catalog c USING(catalog_id)
+                       WHERE sc.star_id=%s ORDER BY c.name,sc.designation""",(star["star_id"],))
+        cats=cur.fetchall()
+        cur.execute("SELECT * FROM planet WHERE star_id=%s ORDER BY planet_letter",(star["star_id"],))
+        planets=cur.fetchall(); pcols=[d.name for d in cur.description]
+        cur.execute("""SELECT DISTINCT i.* FROM image i LEFT JOIN identificationresult ir ON ir.image_id=i.image_id
+                       WHERE i.star_id=%s OR ir.star_id=%s ORDER BY i.upload_time DESC,i.image_id DESC""",(star["star_id"],star["star_id"]))
+        images=cur.fetchall(); icols=[d.name for d in cur.description]
+    st.subheader("Catalog Designations")
+    st.dataframe(pd.DataFrame(cats,columns=["Designation","Catalog"]) if cats else pd.DataFrame(columns=["Designation","Catalog"]),hide_index=True,use_container_width=True)
+    st.subheader("Planets")
+    st.dataframe(pd.DataFrame(planets,columns=pcols) if planets else pd.DataFrame(columns=["No planets"]),hide_index=True,use_container_width=True)
+    st.subheader(f"Images ({len(images)})")
+    if images:
+        cards=st.columns(3)
+        for i,row in enumerate(images):
+            item=dict(zip(icols,row))
+            path=_image_path(Path(__file__).resolve().parents[1],item.get("file_path"))
+            with cards[i%3]:
+                _show_image(path,f"Image ID: {item.get('image_id')}")
+                st.caption("User Upload" if str(item.get("file_path","")).startswith("uploaded_star_images/") else "Reference Image")
+    else: st.info("No images are currently associated with this star.")
+
+def render_upload(conn, root):
+    st.title("Upload Star Image")
+    st.write("Contribute an astronomical image to the reference collection. Select an existing star and provide image metadata.")
+    with conn.cursor() as cur:
+        cur.execute("SELECT star_id,name,hyg_id FROM star WHERE name IS NOT NULL ORDER BY name LIMIT 5000")
+        stars=cur.fetchall()
+    if not stars:
+        st.warning("No named stars are available."); return
+    selected=st.selectbox("Search the Star Catalog",stars,format_func=lambda r:f"{r[1]} (HYG {r[2]})")
+    uploaded=st.file_uploader("Choose an astronomical image",type=["png","jpg","jpeg","gif","webp","fits","fit"])
+    a,b,c=st.columns(3)
+    ra=a.number_input("Center Right Ascension (degrees)",min_value=0.0,max_value=359.999999,value=0.0,format="%.6f")
+    dec=b.number_input("Center Declination (degrees)",min_value=-90.0,max_value=90.0,value=0.0,format="%.6f")
+    fov=c.number_input("Field of View (degrees)",min_value=0.0001,value=0.1,format="%.4f")
+    st.caption("FITS images can provide celestial coordinates through their WCS header. Raster images require approximate center coordinates and field of view.")
+    if uploaded and st.button("Upload and Identify Image",type="primary"):
+        try:
+            payload=uploaded.getvalue()
+            if not payload or len(payload)>10*1024*1024: raise ValueError("Image must be non-empty and no larger than 10 MB.")
+            ext=Path(uploaded.name).suffix.lower()
+            import uuid
+            safe_name=Path(uploaded.name).name.replace(" ","_")
+            filename=f"{uuid.uuid4().hex}_{safe_name}"
+            upload_dir=Path(root).resolve().parent/"datasets"/"uploaded_star_images"
+            upload_dir.mkdir(parents=True,exist_ok=True)
+            target=upload_dir/filename
+            target.write_bytes(payload)
+            rel=f"uploaded_star_images/{filename}"
+            try:
+                center_ra,center_dec,field=ra,dec,fov
+                if ext in (".fits",".fit"):
+                    from astropy.io import fits
+                    from astropy.wcs import WCS
+                    with fits.open(io.BytesIO(payload),memmap=False) as hdul:
+                        hdu=next((h for h in hdul if h.data is not None and h.data.ndim==2),None)
+                        if hdu is None: raise ValueError("No 2D image found in FITS file.")
+                        wcs=WCS(hdu.header).celestial
+                        if not wcs.has_celestial: raise ValueError("FITS file has no celestial WCS.")
+                        h,w=hdu.data.shape
+                        sky=wcs.pixel_to_world((w-1)/2,(h-1)/2)
+                        center_ra=float(sky.ra.deg); center_dec=float(sky.dec.deg)
+                        from astropy.wcs.utils import proj_plane_pixel_scales
+                        import numpy as np
+                        scale=np.asarray(proj_plane_pixel_scales(wcs))*np.array([w,h])
+                        field=float(max(scale))
+                else:
+                    from PIL import Image
+                    Image.open(io.BytesIO(payload)).verify()
+                with conn.cursor() as cur:
+                    cur.execute("""INSERT INTO image(file_path,center_right_ascension,center_declination,field_of_view,star_id)
+                                   VALUES(%s,%s,%s,%s,%s) RETURNING image_id""",
+                                (rel,center_ra,center_dec,field,selected[0]))
+                    image_id=cur.fetchone()[0]
+                conn.commit()
+                st.success(f"Image saved as image #{image_id}.")
+                st.warning("The image record is saved. Automated plate-solving and identification are not yet ported in this Streamlit build; this upload is not reported as identified.")
+            except Exception:
+                conn.rollback()
+                target.unlink(missing_ok=True)
+                raise
+        except Exception as e:
+            st.error(str(e))

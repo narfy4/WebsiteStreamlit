@@ -1,0 +1,6 @@
+.env
+.venv/
+__pycache__/
+.streamlit/
+datasets/uploaded_star_images/*
+!datasets/uploaded_star_images/.gitkeep
