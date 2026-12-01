@@ -124,6 +124,29 @@ relative `file_path` values when the corresponding local files are present.
    python -m streamlit run project.py
    ```
 
+## Synthetic database population
+
+The script `scripts/populate_synthetic.py` tops up the 14 astronomy tables
+to at least 100 rows each. It inserts only missing rows, preserves all existing
+records, and creates related foreign-key records in dependency order. Synthetic
+records are clearly labeled where the schema supports labels. It does not add
+fake accounts to the separate `"Users"` authentication table.
+
+Run a dry run first:
+
+```powershell
+python scripts/populate_synthetic.py
+```
+
+If the proposed counts look correct, commit the inserts:
+
+```powershell
+python scripts/populate_synthetic.py --apply
+```
+
+The script uses the PostgreSQL settings in `.env`. It does not drop tables,
+truncate records, or change the schema.
+
 ## Database
 
 Defaults to localhost:5432, database `astronomy_db`, user `postgres`.
