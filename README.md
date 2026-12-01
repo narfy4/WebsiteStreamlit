@@ -1,8 +1,8 @@
 # Astronomy Database — Streamlit
 
-This is a Streamlit frontend for the astronomy portion of `narfy4/Website`.
-It uses the existing PostgreSQL `astronomy_db` database through Psycopg2.
-It does not create, migrate, or delete database tables.
+This is a self-contained Streamlit version of the astronomy portion of `narfy4/Website`.
+It runs a project-local PostgreSQL 18 container restored from the bundled database
+backup. It does not connect to or modify the developer's separate local database.
 
 ## Preserved astronomy backend
 
@@ -127,11 +127,12 @@ the tracked reference FITS/PNG datasets, and a Docker-based PostgreSQL runtime.
 A separate PostgreSQL installation and a manually configured database are not
 required. **Docker Desktop** and Python 3.10+ must be installed.
 
-The repository also needs the complete database backup at
+The repository must include the complete database backup at
 `database/astronomy_db.dump`. This is the original PostgreSQL custom-format
 backup produced by `py project.py export`; it contains the schema and records.
-The backup is intentionally a separate binary file because it is generated
-from the original database and is not recreated from sample data.
+The backup is generated from the original database, not recreated from sample data.
+The current repository setup is ready to restore it, but the binary backup still
+has to be copied into that path and committed.
 
 Once that backup has been added to the repository, a classmate can run:
 
