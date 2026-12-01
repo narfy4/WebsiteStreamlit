@@ -275,18 +275,28 @@ def render_upload(conn, root):
     st.title("Upload Star Image")
     st.write("Upload an astronomical image, associate it with a catalog star, and run the original star-identification pipeline.")
 
+    star_search=st.text_input("Search the Star Catalog by star name or HYG ID")
     with conn.cursor() as cur:
-        cur.execute("""
-            SELECT star_id,name,hyg_id FROM star
-            WHERE name IS NOT NULL ORDER BY name LIMIT 5000
-        """)
+        if len(star_search.strip()) >= 2:
+            pattern=f"%{star_search.strip()}%"
+            cur.execute("""
+                SELECT star_id,name,hyg_id FROM star
+                WHERE name ILIKE %s OR CAST(hyg_id AS TEXT) ILIKE %s
+                ORDER BY star_id LIMIT 20
+            """,(pattern,pattern))
+        else:
+            cur.execute("""
+                SELECT star_id,name,hyg_id FROM star
+                WHERE name IS NOT NULL
+                ORDER BY apparent_magnitude NULLS LAST LIMIT 20
+            """)
         stars=cur.fetchall()
     if not stars:
-        st.warning("No named stars are available.")
+        st.warning("No matching named stars were found. Enter at least two characters to search.")
         return
 
     selected=st.selectbox(
-        "Search the Star Catalog", stars,
+        "Select the reference star", stars,
         format_func=lambda r:f"{r[1]} (HYG {r[2]})"
     )
     uploaded=st.file_uploader(
