@@ -65,34 +65,41 @@ def get_keys(conn, table):
 
 def get_foreign_keys(conn, table=None):
     query = """
-      SELECT tc.table_name, kcu.column_name,
-             referenced.table_name AS foreign_table_name,
-             referenced.column_name AS foreign_column_name
-      FROM information_schema.table_constraints tc
-      JOIN information_schema.key_column_usage kcu
-        ON tc.constraint_catalog=kcu.constraint_catalog
-       AND tc.constraint_schema=kcu.constraint_schema
-       AND tc.constraint_name=kcu.constraint_name
-       AND tc.table_name=kcu.table_name
-      JOIN information_schema.referential_constraints rc
-        ON rc.constraint_catalog=tc.constraint_catalog
-       AND rc.constraint_schema=tc.constraint_schema
-       AND rc.constraint_name=tc.constraint_name
-      JOIN information_schema.key_column_usage referenced
-        ON referenced.constraint_catalog=rc.unique_constraint_catalog
-       AND referenced.constraint_schema=rc.unique_constraint_schema
-       AND referenced.constraint_name=rc.unique_constraint_name
-       AND referenced.ordinal_position=kcu.position_in_unique_constraint
-      WHERE tc.constraint_type='FOREIGN KEY'
-        AND tc.constraint_schema='public'
+      SELECT source.relname AS table_name,
+             source_column.attname AS column_name,
+             target.relname AS foreign_table_name,
+             target_column.attname AS foreign_column_name
+      FROM pg_constraint constraint_info
+      JOIN pg_class source
+        ON source.oid=constraint_info.conrelid
+      JOIN pg_namespace source_schema
+        ON source_schema.oid=source.relnamespace
+      JOIN pg_class target
+        ON target.oid=constraint_info.confrelid
+      JOIN pg_namespace target_schema
+        ON target_schema.oid=target.relnamespace
+      JOIN LATERAL unnest(constraint_info.conkey)
+        WITH ORDINALITY AS source_key(attnum, position) ON TRUE
+      JOIN LATERAL unnest(constraint_info.confkey)
+        WITH ORDINALITY AS target_key(attnum, position)
+        ON target_key.position=source_key.position
+      JOIN pg_attribute source_column
+        ON source_column.attrelid=source.oid
+       AND source_column.attnum=source_key.attnum
+      JOIN pg_attribute target_column
+        ON target_column.attrelid=target.oid
+       AND target_column.attnum=target_key.attnum
+      WHERE constraint_info.contype='f'
+        AND source_schema.nspname='public'
+        AND target_schema.nspname='public'
     """
     params=()
     if table:
         if table not in ALLOWED_TABLES:
             raise ValueError("Unknown table")
-        query += " AND tc.table_name=%s"
+        query += " AND source.relname=%s"
         params=(table,)
-    query += " ORDER BY tc.table_name, tc.constraint_name, kcu.ordinal_position"
+    query += " ORDER BY source.relname, constraint_info.conname, source_key.position"
     with conn.cursor() as cur:
         cur.execute(query,params)
         return cur.fetchall()
