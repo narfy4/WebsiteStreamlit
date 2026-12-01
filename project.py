@@ -1,5 +1,128 @@
 
 from pathlib import Path
+import os
+import subprocess
+import sys
+import venv
+
+
+ROOT = Path(__file__).resolve().parent
+VENV_DIR = ROOT / ".venv"
+REQUIREMENTS_FILE = ROOT / "requirements.txt"
+ENV_EXAMPLE = ROOT / ".env.example"
+ENV_FILE = ROOT / ".env"
+
+
+def _venv_python() -> Path:
+    """Return the platform-specific Python executable inside the project venv."""
+    if os.name == "nt":
+        return VENV_DIR / "Scripts" / "python.exe"
+    return VENV_DIR / "bin" / "python"
+
+
+def _setup_project() -> int:
+    """Create the local environment, install requirements, and prepare .env."""
+    print("\\nAstronomy Database — project setup")
+    print("==================================")
+
+    if sys.version_info < (3, 10):
+        print("Python 3.10 or newer is required.")
+        print(f"Detected: {sys.version.split()[0]}")
+        return 1
+
+    if sys.prefix != sys.base_prefix:
+        python_executable = Path(sys.executable)
+        print(f"Using active virtual environment: {python_executable}")
+    else:
+        python_executable = _venv_python()
+        if not python_executable.exists():
+            print(f"Creating virtual environment: {VENV_DIR}")
+            venv.EnvBuilder(with_pip=True).create(VENV_DIR)
+        else:
+            print(f"Using existing virtual environment: {VENV_DIR}")
+
+    if not REQUIREMENTS_FILE.is_file():
+        print(f"Missing dependency file: {REQUIREMENTS_FILE}")
+        return 1
+
+    print("\\nInstalling Python dependencies...")
+    subprocess.run(
+        [str(python_executable), "-m", "pip", "install", "--upgrade", "pip"],
+        cwd=ROOT,
+        check=True,
+    )
+    subprocess.run(
+        [str(python_executable), "-m", "pip", "install", "-r", str(REQUIREMENTS_FILE)],
+        cwd=ROOT,
+        check=True,
+    )
+
+    if not ENV_FILE.exists():
+        if not ENV_EXAMPLE.is_file():
+            print(f"Missing environment template: {ENV_EXAMPLE}")
+            return 1
+        ENV_FILE.write_text(ENV_EXAMPLE.read_text(encoding="utf-8"), encoding="utf-8")
+        print("\\nCreated .env from .env.example.")
+    else:
+        print("\\nExisting .env found; it was not changed.")
+
+    print("\\nSetup complete.")
+    print("Next:")
+    print("  1. Edit .env and enter your PostgreSQL password/settings.")
+    print("  2. Start PostgreSQL and make sure the existing astronomy_db database is available.")
+    print("  3. Run: python project.py run")
+    print("\\nNo database schema, records, or reference files were changed.")
+    return 0
+
+
+def _run_project() -> int:
+    """Launch Streamlit using the project's virtual environment."""
+    python_executable = _venv_python()
+    if not python_executable.exists():
+        if sys.prefix != sys.base_prefix:
+            python_executable = Path(sys.executable)
+        else:
+            print("The project environment has not been set up yet.")
+            print("Run: python project.py setup")
+            return 1
+
+    if not ENV_FILE.exists():
+        print("Missing .env configuration.")
+        print("Run: python project.py setup, then edit .env with your PostgreSQL settings.")
+        return 1
+
+    print("Starting Astronomy Database...")
+    print("Press Ctrl+C to stop the Streamlit server.")
+    return subprocess.call(
+        [str(python_executable), "-m", "streamlit", "run", str(ROOT / "project.py")],
+        cwd=ROOT,
+    )
+
+
+def _handle_project_command() -> bool:
+    """Handle setup/install/run commands before Streamlit app initialization."""
+    commands = {"setup", "install", "run"}
+    if len(sys.argv) < 2 or sys.argv[1].lower() not in commands:
+        if len(sys.argv) > 1 and sys.argv[1] in {"--help", "-h", "help"}:
+            print("Astronomy Database master setup/run script")
+            print("  python project.py setup   Create .venv, install packages, create .env")
+            print("  python project.py install Alias for setup")
+            print("  python project.py run     Launch the Streamlit application")
+            return True
+        return False
+
+    command = sys.argv[1].lower()
+    try:
+        exit_code = _setup_project() if command in {"setup", "install"} else _run_project()
+    except subprocess.CalledProcessError as exc:
+        print(f"\\nA setup command failed with exit code {exc.returncode}.")
+        exit_code = exc.returncode or 1
+    raise SystemExit(exit_code)
+
+
+if _handle_project_command():
+    raise SystemExit(0)
+
 
 import psycopg2
 import pandas as pd
@@ -19,8 +142,6 @@ from astronomy.theme import (
     render_navigation,
     render_footer,
 )
-
-ROOT = Path(__file__).resolve().parent
 
 st.set_page_config(
     page_title="Astronomy Database",
