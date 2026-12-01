@@ -42,6 +42,17 @@ selected-star verification, model-version records, per-star confidence values,
 image solution metadata, and prior-upload radial-profile comparisons. Only the
 database access and UI integration have been adapted to Psycopg2 and Streamlit.
 
+## User accounts
+
+The Streamlit frontend includes account registration, sign-in, and sign-out
+using the existing PostgreSQL `"Users"` table from the Flask application.
+New passwords are hashed with bcrypt, which is compatible with the original
+Flask-Bcrypt password hashes. Existing usernames, email addresses, and
+password hashes are reused; registration does not recreate or reset accounts.
+Browsing the astronomy database remains public, while uploading images requires
+a signed-in account, matching the original Flask upload-route access rule.
+No user-table schema changes or migrations are performed.
+
 ## Features
 
 - Browse all 14 astronomy tables with search, sort, pagination, and the iM: NurD
