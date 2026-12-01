@@ -399,6 +399,7 @@ def render_generic_detail(conn,table,key_values):
         if rows:
             st.markdown(f"#### Related {TABLE_LABELS.get(source,source)}")
             frame=pd.DataFrame(rows,columns=names)
+            original_frame = frame.copy()
             _click_hint()
             clickable_column = next((name for name in ("name", "designation", "file_path", "model_name") if name in frame.columns), frame.columns[0])
             frame[clickable_column] = frame[clickable_column].map(lambda value: f"↗ {value}" if pd.notna(value) else "↗ Unknown")
@@ -413,7 +414,7 @@ def render_generic_detail(conn,table,key_values):
             selected_related = _selected_cell(incoming_event)
             if selected_related is not None:
                 source_keys = get_keys(conn, source)
-                related_row = frame.iloc[selected_related[0]]
+                related_row = original_frame.iloc[selected_related[0]]
                 _open_record(source, [related_row[key] for key in source_keys])
 
             # Render every foreign-key reference on each related row as its own
@@ -423,7 +424,7 @@ def render_generic_detail(conn,table,key_values):
             source_foreign_keys = [
                 fk for fk in get_foreign_keys(conn) if fk[0] == source
             ]
-            for _, related_row in frame.iterrows():
+            for _, related_row in original_frame.iterrows():
                 for _, fk_column, target_table, target_column in source_foreign_keys:
                     raw_value = to_python_value(related_row.get(fk_column))
                     if raw_value is None or pd.isna(raw_value):
