@@ -85,17 +85,17 @@ try:
 
             if a.button("Browse Stars", use_container_width=True):
                 st.session_state["table_override"] = "star"
-                st.query_params["page"] = "Stars+DB"
+                st.query_params["page"] = "Stars DB"
                 st.rerun()
 
             if b.button("Browse Planets", use_container_width=True):
                 st.session_state["table_override"] = "planet"
-                st.query_params["page"] = "Stars+DB"
+                st.query_params["page"] = "Stars DB"
                 st.rerun()
 
             if c.button("View Images", use_container_width=True):
                 st.session_state["table_override"] = "image"
-                st.query_params["page"] = "Stars+DB"
+                st.query_params["page"] = "Stars DB"
                 st.rerun()
 
         elif page == "Stars DB":
