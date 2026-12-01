@@ -130,10 +130,18 @@ def _format_browser_rows(conn, table, frame):
 
 
 
-def _selected_cell(event):
-    """Return the selected (row, column) from a Streamlit dataframe event."""
+def _selected_cell(event, widget_key=None):
+    """Return a dataframe selection once, ignoring stale selections on reruns."""
     cells = event.selection.cells
-    return tuple(cells[0]) if cells else None
+    if not cells:
+        return None
+    selected = tuple(cells[0])
+    if widget_key is not None:
+        state_key = f"_handled_table_selection_{widget_key}"
+        if st.session_state.get(state_key) == selected:
+            return None
+        st.session_state[state_key] = selected
+    return selected
 
 
 def _clickable_style(frame, columns=None):
@@ -155,6 +163,10 @@ def _click_hint():
 def _open_record(table, key_values):
     """Navigate directly to the selected database record."""
     key_values = [to_python_value(value) for value in key_values]
+    # A previous dataframe selection must not fire again after returning.
+    for state_key in list(st.session_state):
+        if state_key.startswith("_handled_table_selection_"):
+            st.session_state.pop(state_key, None)
     if table == "star":
         st.session_state["selected_star_id"] = key_values[0]
         st.query_params["page"] = "Star Details"
@@ -304,7 +316,7 @@ def render_generic_detail(conn,table,key_values):
         use_container_width=True, hide_index=True,
         on_select="rerun", selection_mode="single-cell",
         key=f"record_fields_{table}_{'_'.join(map(str, key_values))}")
-    selected_detail = _selected_cell(detail_event)
+    selected_detail = _selected_cell(detail_event, f"record_fields_{table}_{'_'.join(map(str, key_values))}")
     if selected_detail is not None:
         target = detail_targets[selected_detail[0]]
         if target:
@@ -336,7 +348,7 @@ def render_generic_detail(conn,table,key_values):
                 selection_mode="single-cell",
                 key=f"image_identifications_{record.get('image_id')}",
             )
-            selected_match = _selected_cell(identification_event)
+            selected_match = _selected_cell(identification_event, f"image_identifications_{record.get('image_id')}")
             if selected_match is not None:
                 selected_star_id = identification_frame.iloc[selected_match[0]].get("star_id")
                 if selected_star_id is not None:
@@ -382,7 +394,7 @@ def render_generic_detail(conn,table,key_values):
                 selection_mode="single-cell",
                 key=f"outgoing_references_{table}_{'_'.join(map(str, key_values))}",
             )
-            selected_reference = _selected_cell(reference_event)
+            selected_reference = _selected_cell(reference_event, f"outgoing_references_{table}_{'_'.join(map(str, key_values))}")
             if selected_reference is not None:
                 _open_record(*reference_targets[selected_reference[0]])
 
@@ -411,7 +423,7 @@ def render_generic_detail(conn,table,key_values):
                 selection_mode="single-cell",
                 key=f"incoming_records_{table}_{source}_{col}",
             )
-            selected_related = _selected_cell(incoming_event)
+            selected_related = _selected_cell(incoming_event, f"incoming_records_{table}_{source}_{col}")
             if selected_related is not None:
                 source_keys = get_keys(conn, source)
                 related_row = original_frame.iloc[selected_related[0]]
@@ -466,7 +478,7 @@ def render_generic_detail(conn,table,key_values):
                     selection_mode="single-cell",
                     key=f"incoming_references_{table}_{source}_{col}",
                 )
-                selected_reference = _selected_cell(reference_event)
+                selected_reference = _selected_cell(reference_event, f"incoming_references_{table}_{source}_{col}")
                 if selected_reference is not None:
                     _open_record(*reference_targets[selected_reference[0]])
 
@@ -483,7 +495,7 @@ def render_star_detail(conn):
                 WHERE name IS NOT NULL ORDER BY apparent_magnitude NULLS LAST LIMIT 100""")
         stars=cur.fetchall()
 
-    requested_star_id=st.session_state.pop("selected_star_id",None)
+    requested_star_id=st.session_state.get("selected_star_id")
     if requested_star_id is not None and not any(row[0] == requested_star_id for row in stars):
         with conn.cursor() as cur:
             cur.execute(
@@ -543,7 +555,7 @@ def render_star_detail(conn):
             selection_mode="single-cell",
             key=f"star_relationships_{star['star_id']}",
         )
-        selected_relationship = _selected_cell(relationship_event)
+        selected_relationship = _selected_cell(relationship_event, f"star_relationships_{star['star_id']}")
         if selected_relationship is not None:
             selected_column = list(relationship_rows.keys())[selected_relationship[1]]
             _open_record(*relationship_targets[selected_column])
@@ -568,7 +580,7 @@ def render_star_detail(conn):
         hide_index=True, use_container_width=True,
         on_select="rerun", selection_mode="single-cell",
         key=f"star_physical_properties_{star['star_id']}")
-    selected_physical = _selected_cell(physical_event)
+    selected_physical = _selected_cell(physical_event, f"star_physical_properties_{star['star_id']}")
     if selected_physical is not None and selected_physical[0] == 5 and star.get("class_code"):
         _open_record("spectralclass", [star["class_code"]])
     st.subheader("Position in the Sky")
@@ -586,7 +598,7 @@ def render_star_detail(conn):
         hide_index=True, use_container_width=True,
         on_select="rerun", selection_mode="single-cell",
         key=f"star_position_{star['star_id']}")
-    selected_position = _selected_cell(position_event)
+    selected_position = _selected_cell(position_event, f"star_position_{star['star_id']}")
     if selected_position is not None and selected_position[0] == 2 and constellation:
         _open_record("constellation", [star["constellation_abbreviation"]])
     st.subheader("Star System")
@@ -602,7 +614,7 @@ def render_star_detail(conn):
             selection_mode="single-cell",
             key=f"star_system_table_{star['star_id']}",
         )
-        if _selected_cell(system_event) is not None:
+        if _selected_cell(system_event, f"star_system_table_{star['star_id']}") is not None:
             _open_record("starsystem", [system[0]])
     else:
         st.info("No star system is currently associated with this star.")
@@ -630,7 +642,7 @@ def render_star_detail(conn):
             selection_mode="single-cell",
             key=f"star_catalogs_{star['star_id']}",
         )
-        selected_catalog = _selected_cell(catalog_event)
+        selected_catalog = _selected_cell(catalog_event, f"star_catalogs_{star['star_id']}")
         if selected_catalog is not None:
             _open_record("catalog", [cats[selected_catalog[0]][0]])
     else:
@@ -661,7 +673,7 @@ def render_star_detail(conn):
             selection_mode="single-cell",
             key=f"star_planets_{star['star_id']}",
         )
-        if _selected_cell(planet_event) is not None:
+        if _selected_cell(planet_event, f"star_planets_{star['star_id']}") is not None:
             selected_planet = planets[_selected_cell(planet_event)[0]]
             planet_record = dict(zip(pcols, selected_planet))
             _open_record("planet", [planet_record["star_id"], planet_record["planet_letter"]])
@@ -687,7 +699,7 @@ def render_star_detail(conn):
             selection_mode="single-cell",
             key=f"star_images_{star['star_id']}",
         )
-        selected_image = _selected_cell(image_event)
+        selected_image = _selected_cell(image_event, f"star_images_{star['star_id']}")
         if selected_image is not None:
             selected_image_record = dict(zip(icols, images[selected_image[0]]))
             _open_record("image", [selected_image_record["image_id"]])
