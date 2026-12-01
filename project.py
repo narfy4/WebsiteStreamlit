@@ -164,10 +164,12 @@ def _powershell_quote(value: str) -> str:
 
 
 def _run_installer_elevated(installer: Path, arguments: list[str]) -> int:
-    quoted_args = ", ".join(_powershell_quote(arg) for arg in arguments)
+    # Start-Process joins ArgumentList values into one command line, so quote
+    # the complete Windows argument string before passing it to PowerShell.
+    argument_line = subprocess.list2cmdline(arguments)
     command = (
         f"$p = Start-Process -FilePath {_powershell_quote(str(installer))} "
-        f"-ArgumentList @({quoted_args}) -Verb RunAs -Wait -PassThru; "
+        f"-ArgumentList {_powershell_quote(argument_line)} -Verb RunAs -Wait -PassThru; "
         "exit $p.ExitCode"
     )
     result = subprocess.run(
