@@ -38,6 +38,7 @@ from pathlib import Path
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from detect_stars import detect_stars, load_gray  # noqa: E402
 
