@@ -44,17 +44,34 @@ database access and UI integration have been adapted to Psycopg2 and Streamlit.
 
 ## Assignment query interactions
 
-The **Database Queries** navigation page provides five separate user-triggered
-PostgreSQL interactions. Each Run button executes a query containing a SQL
+The **Database Queries** navigation page provides ten separate user-triggered
+PostgreSQL interactions. Every interaction executes a query containing a SQL
 `JOIN`, `LEFT JOIN`, or `GROUP BY`:
 
-1. Stars by constellation — joins `star` and `constellation`.
-2. Stars in star systems — joins `starsystem` and `star`.
-3. Planets and host stars — joins `planet` and `star`.
-4. Observations by observatory — joins `observation`, `telescope`, and
-   `observatory`.
+1. Stars by constellation — joins `star` and `constellation`, with an optional
+   constellation filter.
+2. Stars in star systems — joins `starsystem` and `star`, with an optional
+   star-system filter.
+3. Planets and host stars — joins `planet` and `star`, with an optional
+   host-star filter.
+4. Observations, telescopes, and observatories — joins all three tables, with
+   an optional observatory filter.
 5. Catalog coverage — left-joins `catalog` and `starcatalog`, then groups
    results to count entries and distinct stars per catalog.
+6. Stars by spectral class — left-joins `spectralclass` and `star`, then
+   groups stars by classification.
+7. Most observed stars — joins `observationstar` and `star`, then groups and
+   ranks stars by observation count.
+8. Telescope activity — joins `telescope` and `observatory`, left-joins
+   `observation`, and groups by telescope.
+9. Planets by star system — left-joins `starsystem`, `star`, and `planet`,
+   then groups planet and host-star counts by system.
+10. Stars by catalog — joins `catalog`, `starcatalog`, and `star`, with an
+    optional catalog filter.
+
+Query results are displayed in selectable tables. Highlighted record names
+navigate to the corresponding database detail page. These queries are
+read-only and do not modify database records.
 
 Each interaction includes a user-selectable filter where applicable and displays
 the returned records in a results table. These are read-only queries; they do
@@ -111,14 +128,14 @@ relative `file_path` values when the corresponding local files are present.
    .\.venv\Scripts\Activate.ps1
    ```
 
-3. Install dependencies:
+2. Install dependencies:
 
    ```powershell
    python -m pip install -r requirements.txt
    ```
 
-4. Copy `.env.example` to `.env` and enter your PostgreSQL connection values.
-5. Run the application:
+3. Copy `.env.example` to `.env` and enter your PostgreSQL connection values.
+4. Run the application:
 
    ```powershell
    python -m streamlit run project.py
