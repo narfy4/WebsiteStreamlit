@@ -136,6 +136,22 @@ def _selected_cell(event):
     return tuple(cells[0]) if cells else None
 
 
+def _clickable_style(frame, columns=None):
+    """Visually distinguish cells that navigate to related database records."""
+    columns = set(columns or frame.columns[:1])
+    def style_column(column):
+        if column.name in columns:
+            return [
+                "background-color: #f1e8fb; color: #63339a; font-weight: 700; text-decoration: underline;"
+            ] * len(column)
+        return [""] * len(column)
+    return frame.style.apply(style_column, axis=0)
+
+
+def _click_hint():
+    st.caption("↗ Select a highlighted name or value in a table to open its database record.")
+
+
 def _open_record(table, key_values):
     """Navigate directly to the selected database record."""
     key_values = [to_python_value(value) for value in key_values]
@@ -182,8 +198,14 @@ def render_browser(conn):
     if not df.empty:
         show=[c for c in display_cols if c in df.columns]
         display_frame=_format_browser_rows(conn,table,df[show])
+        label_candidates = ("name", "designation", "file_path", "model_name", "observation_date", "planet_letter", "class_code", "abbreviation")
+        label_column = next((column for column in label_candidates if column in display_frame.columns), display_frame.columns[0])
+        display_frame[label_column] = display_frame[label_column].map(
+            lambda value: f"↗ {value}" if pd.notna(value) else "↗ Unknown"
+        )
+        _click_hint()
         table_event = st.dataframe(
-            display_frame,
+            _clickable_style(display_frame, [label_column]),
             use_container_width=True,
             hide_index=True,
             on_select="rerun",
@@ -249,11 +271,44 @@ def render_generic_detail(conn,table,key_values):
         else:
             detail_values[source_column] = str(raw_value)
 
-    detail_frame = pd.DataFrame([
-        {"Field": _label(field), "Value": "Unknown" if value is None else str(value)}
-        for field, value in detail_values.items()
-    ])
-    st.dataframe(detail_frame, use_container_width=True, hide_index=True)
+    detail_rows = []
+    detail_targets = []
+    foreign_key_columns = {source_column: (target_table, target_column)
+        for _, source_column, target_table, target_column in get_foreign_keys(conn, table)}
+    for field, value in detail_values.items():
+        shown_value = "Unknown" if value is None else str(value)
+        if field in foreign_key_columns and record.get(field) is not None:
+            target_table, target_column = foreign_key_columns[field]
+            target_record = None
+            with conn.cursor() as cur:
+                cur.execute(
+                    sql.SQL("SELECT * FROM {} WHERE {}=%s LIMIT 1").format(
+                        sql.Identifier(target_table), sql.Identifier(target_column)),
+                    (record[field],))
+                row = cur.fetchone()
+                names = [d.name for d in cur.description] if row else []
+            if row:
+                target_record = dict(zip(names, row))
+                target_keys = get_keys(conn, target_table)
+                detail_targets.append((target_table, [target_record[key] for key in target_keys]))
+                shown_value = f"↗ {shown_value}"
+            else:
+                detail_targets.append(None)
+        else:
+            detail_targets.append(None)
+        detail_rows.append({"Field": _label(field), "Value": shown_value})
+    detail_frame = pd.DataFrame(detail_rows)
+    _click_hint()
+    detail_event = st.dataframe(
+        _clickable_style(detail_frame, ["Value"]),
+        use_container_width=True, hide_index=True,
+        on_select="rerun", selection_mode="single-cell",
+        key=f"record_fields_{table}_{'_'.join(map(str, key_values))}")
+    selected_detail = _selected_cell(detail_event)
+    if selected_detail is not None:
+        target = detail_targets[selected_detail[0]]
+        if target:
+            _open_record(*target)
     if table=="image":
         st.markdown("#### Image Preview")
         image_path=_image_path(Path(__file__).resolve().parents[1],record.get("file_path"))
@@ -272,7 +327,9 @@ def render_generic_detail(conn,table,key_values):
         if image_matches:
             identification_frame = pd.DataFrame(image_matches, columns=match_columns)
             identification_event = st.dataframe(
-                identification_frame,
+                _clickable_style(identification_frame.assign(
+                    **{"star_name": identification_frame["star_name"].map(lambda value: f"↗ {value}" if pd.notna(value) else "↗ Unknown")}),
+                    ["star_name"]),
                 use_container_width=True,
                 hide_index=True,
                 on_select="rerun",
@@ -316,7 +373,9 @@ def render_generic_detail(conn,table,key_values):
                 reference_targets.append((target, [item[key] for key in get_keys(conn, target)]))
         if reference_rows:
             reference_event = st.dataframe(
-                pd.DataFrame(reference_rows),
+                _clickable_style(pd.DataFrame(reference_rows).assign(
+                    **{"Linked Record": lambda frame: frame["Linked Record"].map(lambda value: f"↗ {value}")}),
+                    ["Linked Record"]),
                 hide_index=True,
                 use_container_width=True,
                 on_select="rerun",
@@ -369,8 +428,11 @@ def render_generic_detail(conn,table,key_values):
                         labels.append(f"{TABLE_LABELS.get(target_table,target_table)}: {target_label}")
                 reference_labels.append(" · ".join(labels) if labels else "None")
             frame["Related References"]=reference_labels
+            _click_hint()
+            clickable_column = next((name for name in ("name", "designation", "file_path", "model_name") if name in frame.columns), frame.columns[0])
+            frame[clickable_column] = frame[clickable_column].map(lambda value: f"↗ {value}" if pd.notna(value) else "↗ Unknown")
             incoming_event = st.dataframe(
-                frame,
+                _clickable_style(frame, [clickable_column]),
                 use_container_width=True,
                 hide_index=True,
                 on_select="rerun",
@@ -449,7 +511,7 @@ def render_star_detail(conn):
         relationship_targets["Star System"] = ("starsystem", [system[0]])
     if relationship_rows:
         relationship_event = st.dataframe(
-            pd.DataFrame([relationship_rows]),
+            _clickable_style(pd.DataFrame([relationship_rows]).applymap(lambda value: f"↗ {value}"), list(relationship_rows.keys())),
             hide_index=True,
             use_container_width=True,
             on_select="rerun",
@@ -485,10 +547,10 @@ def render_star_detail(conn):
     st.subheader("Star System")
     if system:
         system_event = st.dataframe(
-            pd.DataFrame([{
-                "Star System": system[1] or f"System #{system[0]}",
+            _clickable_style(pd.DataFrame([{
+                "Star System": f"↗ {system[1] or f'System #{system[0]}'}",
                 "System ID": system[0],
-            }]),
+            }]), ["Star System"]),
             hide_index=True,
             use_container_width=True,
             on_select="rerun",
@@ -513,10 +575,10 @@ def render_star_detail(conn):
     st.subheader("Catalog Designations")
     if cats:
         catalog_frame = pd.DataFrame(
-            [{"Catalog": row[2], "Designation": row[1]} for row in cats]
+            [{"Catalog": f"↗ {row[2]}", "Designation": row[1]} for row in cats]
         )
         catalog_event = st.dataframe(
-            catalog_frame,
+            _clickable_style(catalog_frame, ["Catalog"]),
             hide_index=True,
             use_container_width=True,
             on_select="rerun",
@@ -535,7 +597,7 @@ def render_star_detail(conn):
         for planet in planets:
             item = dict(zip(pcols, planet))
             planet_rows.append({
-                "Planet": f"Planet {item.get('planet_letter')}",
+                "Planet": f"↗ Planet {item.get('planet_letter')}",
                 "Mass": (
                     f"{item['mass']:.4f} Jupiter masses"
                     if item.get("mass") is not None else "Unknown"
@@ -547,7 +609,7 @@ def render_star_detail(conn):
             })
         planet_frame = pd.DataFrame(planet_rows)
         planet_event = st.dataframe(
-            planet_frame,
+            _clickable_style(planet_frame, ["Planet"]),
             hide_index=True,
             use_container_width=True,
             on_select="rerun",
@@ -566,14 +628,14 @@ def render_star_detail(conn):
         image_frame = pd.DataFrame([
             {
                 "Image ID": item.get("image_id"),
-                "File": Path(str(item.get("file_path") or "")).name,
+                "File": f"↗ {Path(str(item.get('file_path') or '')).name}",
                 "Type": "User Upload" if str(item.get("file_path","")).startswith("uploaded_star_images/") else "Reference Image",
                 "Uploaded": item.get("upload_time"),
             }
             for item in (dict(zip(icols, row)) for row in images)
         ])
         image_event = st.dataframe(
-            image_frame,
+            _clickable_style(image_frame, ["File"]),
             hide_index=True,
             use_container_width=True,
             on_select="rerun",
