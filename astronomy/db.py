@@ -118,11 +118,28 @@ def fetch_table(conn, table, search_col=None, search="", sort_col=None, directio
     if search and search_col:
         query += sql.SQL(" WHERE CAST({} AS TEXT) ILIKE %s").format(sql.Identifier(search_col))
         params.append(f"%{search}%")
-    query += sql.SQL(" ORDER BY {} {}, {} {} LIMIT %s OFFSET %s").format(
-        sql.Identifier(sort_col), sql.SQL(direction),
-        sql.Identifier(sort_col2), sql.SQL(direction2)
+    # Add primary-key columns as final tie-breakers so pagination remains
+    # deterministic when many rows share the selected sort values.
+    order_parts = []
+    ordered_columns = set()
+    for column, order in ((sort_col, direction), (sort_col2, direction2)):
+        if column not in ordered_columns:
+            order_parts.append(
+                sql.SQL("{} {}").format(sql.Identifier(column), sql.SQL(order))
+            )
+            ordered_columns.add(column)
+    for primary_key in get_keys(conn, table):
+        if primary_key not in ordered_columns:
+            order_parts.append(
+                sql.SQL("{} ASC").format(sql.Identifier(primary_key))
+            )
+            ordered_columns.add(primary_key)
+    query += sql.SQL(" ORDER BY {} LIMIT %s OFFSET %s").format(
+        sql.SQL(", ").join(order_parts)
     )
-    params.extend([limit,offset])
+    limit = max(1, min(int(limit), 500))
+    offset = max(0, int(offset))
+    params.extend([limit, offset])
     with conn.cursor() as cur:
         cur.execute(query,params)
         rows=cur.fetchall()
