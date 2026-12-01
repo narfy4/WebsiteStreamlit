@@ -245,39 +245,23 @@ def inject_original_styles(root: Path) -> None:
 def render_navigation() -> str:
     pages = {
         "Home": "Home",
-        "Stars DB": "Stars DB",
-        "Database Queries": "Database Queries",
-        "Star Details": "Star Details",
-        "Upload Image": "Upload Image",
+        "Browse Database": "Stars DB",
+        "Query": "Database Queries",
+        "Upload": "Upload Image",
+        "Register": "Register",
+        "Login": "Login",
     }
 
     requested_page = st.query_params.get("page", "Home")
-    signed_in = st.session_state.get("user_id") is not None
-    username = st.session_state.get("username", "")
-
-    if requested_page not in pages and requested_page not in {"Login", "Register", "Logout"}:
+    page_labels = {target: label for label, target in pages.items()}
+    if requested_page not in page_labels and requested_page != "Star Details":
         requested_page = "Home"
 
-    # Use Streamlit controls rather than ordinary HTML anchors. Full browser
-    # navigations can create a new Streamlit session and discard login state.
-    nav_items = [("Astronomy Database", "Home")]
-    nav_items.extend(pages.items())
-    if signed_in:
-        nav_items.append((f"Signed in: {username}", None))
-        nav_items.append(("Logout", "Logout"))
-    else:
-        nav_items.extend([("Register", "Register"), ("Login", "Login")])
-
-    widths = [2.2] + [1.0] * (len(nav_items) - 1)
-    columns = st.columns(widths, vertical_alignment="center")
-    for index, (column, (label, target)) in enumerate(zip(columns, nav_items)):
+    # Streamlit buttons preserve the active session while navigating.
+    columns = st.columns([1.0, 1.55, 0.85, 0.9, 0.95, 0.8], vertical_alignment="center")
+    for index, (column, (label, target)) in enumerate(zip(columns, pages.items())):
         with column:
-            if target is None:
-                st.markdown(
-                    f'<div class="nav-session-label">{label}</div>',
-                    unsafe_allow_html=True,
-                )
-            elif st.button(
+            if st.button(
                 label,
                 key=f"site_nav_{index}_{target.lower().replace(' ', '_')}",
                 use_container_width=True,
@@ -287,7 +271,6 @@ def render_navigation() -> str:
                 st.rerun()
 
     return requested_page
-
 
 def render_footer() -> None:
     footer_html = """
