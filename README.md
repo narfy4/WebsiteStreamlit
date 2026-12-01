@@ -160,8 +160,8 @@ After setup completes, launch the application whenever you need it with:
 py project.py
 ```
 
-The project.py launcher starts the project's PostgreSQL Windows service, waits for the
-database to become ready, and launches Streamlit. It does not reinstall
+The `project.py` launcher starts the project's PostgreSQL Windows service, waits
+for the database to become ready, and launches Streamlit. It does not reinstall
 dependencies or restore the database. Press `Ctrl+C` to stop Streamlit;
 PostgreSQL remains installed as a Windows service.
 
