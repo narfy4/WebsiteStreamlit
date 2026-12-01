@@ -145,7 +145,7 @@ def _export_database() -> int:
         ("Data insertion SQL", ["--data-only", "--file", str(data_file)]),
     ]
 
-    print("\\nExporting PostgreSQL database")
+    print("\nExporting PostgreSQL database")
     print("==============================")
     print(f"Database: {database}")
     print(f"Server:   {host}:{port}")
@@ -153,7 +153,7 @@ def _export_database() -> int:
 
     try:
         for label, export_args in exports:
-            print(f"\\nCreating {label}...")
+            print(f"\nCreating {label}...")
             subprocess.run(
                 [pg_dump, *connection_args, *export_args],
                 cwd=ROOT,
@@ -161,18 +161,18 @@ def _export_database() -> int:
                 check=True,
             )
     except subprocess.CalledProcessError as exc:
-        print(f"\\nExport failed with pg_dump exit code {exc.returncode}.")
+        print(f"\nExport failed with pg_dump exit code {exc.returncode}.")
         print("Check the PostgreSQL connection settings and database permissions.")
         return exc.returncode or 1
     except OSError as exc:
-        print(f"\\nCould not run pg_dump: {exc}")
+        print(f"\nCould not run pg_dump: {exc}")
         return 1
 
-    print("\\nDatabase exports completed:")
+    print("\nDatabase exports completed:")
     print(f"  Full backup: {backup_file}")
     print(f"  Schema:      {schema_file}")
     print(f"  Data SQL:    {data_file}")
-    print("\\nThe source database was not modified.")
+    print("\nThe source database was not modified.")
     print("Keep these exports private: they may contain account details and password hashes.")
     print("The SQL data export uses PostgreSQL COPY statements and can be restored with psql.")
     print("Uploaded image files are stored separately from PostgreSQL and are not included.")
