@@ -251,45 +251,41 @@ def render_navigation() -> str:
     }
 
     requested_page = st.query_params.get("page", "Home")
-    signed_in = bool(st.session_state.get("user_id"))
+    signed_in = st.session_state.get("user_id") is not None
     username = st.session_state.get("username", "")
 
     if requested_page not in pages and requested_page not in {"Login", "Register", "Logout"}:
         requested_page = "Home"
 
-    links = []
-    for label, page in pages.items():
-        active_class = " active" if requested_page == page else ""
-        links.append(
-            f'<a class="nav-item nav-link{active_class}" '
-            f'href="?page={page.replace(" ", "+")}">{label}</a>'
-        )
-
+    # Use Streamlit controls rather than ordinary HTML anchors. Full browser
+    # navigations can create a new Streamlit session and discard login state.
+    nav_items = [("Astronomy Database", "Home")]
+    nav_items.extend(pages.items())
     if signed_in:
-        links.append(f'<span class="nav-link">Signed in: {username}</span>')
-        links.append('<a class="nav-item nav-link" href="?page=Logout">Logout</a>')
+        nav_items.append((f"Signed in: {username}", None))
+        nav_items.append(("Logout", "Logout"))
     else:
-        for label in ("Register", "Login"):
-            active_class = " active" if requested_page == label else ""
-            links.append(
-                f'<a class="nav-item nav-link{active_class}" '
-                f'href="?page={label}">{label}</a>'
-            )
+        nav_items.extend([("Register", "Register"), ("Login", "Login")])
 
-    navigation_html = f"""
-    <nav class="navbar navbar-expand-lg navbar-light bg-light site-navbar">
-        <a class="navbar-brand" href="?page=Home">Astronomy Database</a>
-        <div class="collapse navbar-collapse show" id="navbarNavAltMarkup">
-            <div class="navbar-nav">
-                {''.join(links)}
-            </div>
-        </div>
-    </nav>
-    """
+    widths = [2.2] + [1.0] * (len(nav_items) - 1)
+    columns = st.columns(widths, vertical_alignment="center")
+    for column, (label, target) in zip(columns, nav_items):
+        with column:
+            if target is None:
+                st.markdown(
+                    f'<div class="nav-session-label">{label}</div>',
+                    unsafe_allow_html=True,
+                )
+            elif st.button(
+                label,
+                key=f"site_nav_{target.lower().replace(' ', '_')}",
+                use_container_width=True,
+                type="tertiary",
+            ):
+                st.query_params["page"] = target
+                st.rerun()
 
-    st.html(dedent(navigation_html))
     return requested_page
-
 def render_footer() -> None:
     footer_html = """
     <div class="contact_section layout_padding">
