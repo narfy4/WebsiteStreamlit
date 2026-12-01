@@ -117,7 +117,17 @@ def fetch_table(conn, table, search_col=None, search="", sort_col=None, directio
         total=cur.fetchone()[0]
     return pd.DataFrame(rows,columns=names),total
 
+def to_python_value(value):
+    """Convert NumPy/Pandas scalar values to native Python DB parameters."""
+    if hasattr(value, "item"):
+        try:
+            return value.item()
+        except (ValueError, TypeError):
+            pass
+    return value
+
 def fetch_record(conn, table, key_values):
+    key_values = tuple(to_python_value(value) for value in key_values)
     pks=get_keys(conn,table)
     if len(pks)!=len(key_values): return None
     where=sql.SQL(" AND ").join(sql.SQL("{}=%s").format(sql.Identifier(k)) for k in pks)
