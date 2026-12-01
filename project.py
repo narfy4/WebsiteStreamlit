@@ -100,9 +100,6 @@ try:
                     st.session_state[selection_state_key] = selected_cell
                     selected_table_index = selected_cell[0]
                     selected_table = list(counts.keys())[selected_table_index]
-                    for state_key in list(st.session_state):
-                        if state_key.startswith("_handled_table_selection_"):
-                            st.session_state.pop(state_key, None)
                     st.session_state["table_override"] = selected_table
                     st.query_params["page"] = "Stars DB"
                     st.rerun()
