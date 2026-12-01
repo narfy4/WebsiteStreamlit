@@ -72,6 +72,27 @@ def load_catalog(db_path, mag_limit):
                          np.sin(dec_rad)], axis=1),
     }
 
+def load_catalog_postgres(mag_limit):
+    """Load the same HYG catalog from the existing PostgreSQL database."""
+    from ml.postgres_catalog import fetch_render_catalog_rows
+    rows = fetch_render_catalog_rows(mag_limit)
+    if not rows:
+        raise SystemExit("No stars found in the configured PostgreSQL database.")
+    star_id, hyg_id, name, ra, dec, mag = zip(*rows)
+    ra_rad = np.radians(np.array(ra, dtype=float))
+    dec_rad = np.radians(np.array(dec, dtype=float))
+    return {
+        "star_id": np.array(star_id),
+        "hyg_id": np.array(hyg_id),
+        "name": list(name),
+        "ra": np.array(ra, dtype=float),
+        "dec": np.array(dec, dtype=float),
+        "mag": np.array(mag, dtype=float),
+        "xyz": np.stack([np.cos(dec_rad) * np.cos(ra_rad),
+                         np.cos(dec_rad) * np.sin(ra_rad),
+                         np.sin(dec_rad)], axis=1),
+    }
+
 
 # ----------------------------------------------------------------------------
 # Geometry
@@ -246,13 +267,14 @@ def main():
     parser.add_argument("--max-hot-pixels", type=int, default=25)
     parser.add_argument("--seed", type=int, default=0, help="random seed (same seed = same images)")
     parser.add_argument("--db", type=Path, default=DEFAULT_DB)
+    parser.add_argument("--postgres", action="store_true", help="load the catalog from PostgreSQL using .env")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     parser.add_argument("--preview", action="store_true", help="also save annotated previews")
     args = parser.parse_args()
 
     width, height = args.size
     rng = np.random.default_rng(args.seed)
-    catalog = load_catalog(args.db, args.mag_limit)
+    catalog = load_catalog_postgres(args.mag_limit) if args.postgres else load_catalog(args.db, args.mag_limit)
     args.out.mkdir(parents=True, exist_ok=True)
     if args.preview:
         (args.out / "previews").mkdir(exist_ok=True)
