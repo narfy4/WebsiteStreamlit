@@ -399,35 +399,6 @@ def render_generic_detail(conn,table,key_values):
         if rows:
             st.markdown(f"#### Related {TABLE_LABELS.get(source,source)}")
             frame=pd.DataFrame(rows,columns=names)
-            # The Flask detail page also exposed the other records linked
-            # from each related row; preserve that context in the Streamlit view.
-            foreign_keys=get_foreign_keys(conn,source)
-            reference_labels=[]
-            for _,related_row in frame.iterrows():
-                labels=[]
-                for fk_source,fk_column,target_table,target_column in foreign_keys:
-                    value=to_python_value(related_row.get(fk_column))
-                    if value is None or pd.isna(value):
-                        continue
-                    with conn.cursor() as cur:
-                        cur.execute(
-                            sql.SQL("SELECT * FROM {} WHERE {}=%s LIMIT 1").format(
-                                sql.Identifier(target_table),sql.Identifier(target_column)
-                            ),
-                            (value,)
-                        )
-                        target_row=cur.fetchone()
-                        target_names=[d.name for d in cur.description] if target_row else []
-                    if target_row:
-                        target_item=dict(zip(target_names,target_row))
-                        target_label=next(
-                            (str(target_item[field]) for field in ("name","designation","class_code","abbreviation","model_name")
-                             if target_item.get(field) is not None),
-                            str(value)
-                        )
-                        labels.append(f"{TABLE_LABELS.get(target_table,target_table)}: {target_label}")
-                reference_labels.append(" · ".join(labels) if labels else "None")
-            frame["Related References"]=reference_labels
             _click_hint()
             clickable_column = next((name for name in ("name", "designation", "file_path", "model_name") if name in frame.columns), frame.columns[0])
             frame[clickable_column] = frame[clickable_column].map(lambda value: f"↗ {value}" if pd.notna(value) else "↗ Unknown")
@@ -444,6 +415,59 @@ def render_generic_detail(conn,table,key_values):
                 source_keys = get_keys(conn, source)
                 related_row = frame.iloc[selected_related[0]]
                 _open_record(source, [related_row[key] for key in source_keys])
+
+            # Render every foreign-key reference on each related row as its own
+            # clickable linked-record entry, rather than combining labels into text.
+            reference_rows = []
+            reference_targets = []
+            source_foreign_keys = [
+                fk for fk in get_foreign_keys(conn) if fk[0] == source
+            ]
+            for _, related_row in frame.iterrows():
+                for _, fk_column, target_table, target_column in source_foreign_keys:
+                    raw_value = to_python_value(related_row.get(fk_column))
+                    if raw_value is None or pd.isna(raw_value):
+                        continue
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            sql.SQL("SELECT * FROM {} WHERE {}=%s LIMIT 1").format(
+                                sql.Identifier(target_table), sql.Identifier(target_column)
+                            ),
+                            (raw_value,),
+                        )
+                        target_row = cur.fetchone()
+                        target_names = [d.name for d in cur.description] if target_row else []
+                    if not target_row:
+                        continue
+                    target_record = dict(zip(target_names, target_row))
+                    target_label = next(
+                        (str(target_record[field]) for field in (
+                            "name", "designation", "class_code", "abbreviation",
+                            "model_name", "file_path", "observation_date"
+                        ) if target_record.get(field) is not None),
+                        str(raw_value),
+                    )
+                    reference_rows.append({
+                        "Relationship": TABLE_LABELS.get(target_table, target_table),
+                        "Linked Record": f"↗ {target_label}",
+                    })
+                    reference_targets.append((
+                        target_table,
+                        [target_record[key] for key in get_keys(conn, target_table)],
+                    ))
+            if reference_rows:
+                st.caption("References from these related records")
+                reference_event = st.dataframe(
+                    _clickable_style(pd.DataFrame(reference_rows), ["Linked Record"]),
+                    use_container_width=True,
+                    hide_index=True,
+                    on_select="rerun",
+                    selection_mode="single-cell",
+                    key=f"incoming_references_{table}_{source}_{col}",
+                )
+                selected_reference = _selected_cell(reference_event)
+                if selected_reference is not None:
+                    _open_record(*reference_targets[selected_reference[0]])
 
 def render_star_detail(conn):
     st.title("Star Details")
