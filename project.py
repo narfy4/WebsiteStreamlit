@@ -10,6 +10,7 @@ from astronomy.queries import render_database_queries
 from astronomy.views import (
     render_browser,
     render_star_detail,
+    render_generic_detail,
     render_upload,
 )
 from astronomy.theme import (
@@ -92,6 +93,16 @@ try:
 
         elif page == "Star Details":
             render_star_detail(conn)
+
+        elif page == "Record Details":
+            detail = st.session_state.get("detail")
+            if detail:
+                render_generic_detail(conn, *detail)
+            else:
+                st.warning("No database record was selected.")
+                if st.button("Browse Database"):
+                    st.query_params["page"] = "Stars DB"
+                    st.rerun()
 
         elif page == "Upload Image":
             if user is None:
