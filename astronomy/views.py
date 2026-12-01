@@ -52,6 +52,80 @@ def _show_image(path, caption=None):
     else:
         st.image(str(path),caption=caption,use_container_width=True)
 
+def _format_browser_rows(conn, table, frame):
+    """Render the same readable foreign-key labels and units as Flask."""
+    shown = frame.copy()
+    with conn.cursor() as cur:
+        if table == "star":
+            cur.execute("SELECT abbreviation,name FROM constellation")
+            constellations = dict(cur.fetchall())
+            cur.execute("SELECT class_code,temperature_range,typical_color FROM spectralclass")
+            spectral = {
+                code: f"{code} — {temperature or 'Unknown'}, {color or 'Unknown'}"
+                for code, temperature, color in cur.fetchall()
+            }
+            cur.execute("SELECT system_id,name FROM starsystem")
+            systems = dict(cur.fetchall())
+            if "constellation_abbreviation" in shown:
+                shown["constellation_abbreviation"] = shown["constellation_abbreviation"].map(
+                    lambda value: constellations.get(value, value) if pd.notna(value) else "Unknown"
+                )
+            if "class_code" in shown:
+                shown["class_code"] = shown["class_code"].map(
+                    lambda value: spectral.get(value, value) if pd.notna(value) else "Unknown"
+                )
+            if "system_id" in shown:
+                shown["system_id"] = shown["system_id"].map(
+                    lambda value: systems.get(value, "Not assigned") if pd.notna(value) else "Not assigned"
+                )
+            for column, decimals, suffix in (
+                ("right_ascension", 6, "°"), ("declination", 6, "°"),
+                ("apparent_magnitude", 2, ""), ("absolute_magnitude", 2, ""),
+                ("distance", 2, " pc"), ("temperature", 0, " K"),
+            ):
+                if column in shown:
+                    shown[column] = shown[column].map(
+                        lambda value: f"{value:,.{decimals}f}{suffix}" if pd.notna(value) else "Unknown"
+                    )
+        elif table == "planet":
+            cur.execute("SELECT star_id,name FROM star")
+            names = dict(cur.fetchall())
+            if "star_id" in shown:
+                shown["star_id"] = shown["star_id"].map(
+                    lambda value: names.get(value, f"Star #{value}") if pd.notna(value) else "Unknown"
+                )
+            for column, decimals, suffix in (
+                ("mass", 4, " Jupiter masses"), ("orbital_period", 3, " days")
+            ):
+                if column in shown:
+                    shown[column] = shown[column].map(
+                        lambda value: f"{value:,.{decimals}f}{suffix}" if pd.notna(value) else "Unknown"
+                    )
+        elif table == "observation":
+            cur.execute("SELECT telescope_id,name FROM telescope")
+            names = dict(cur.fetchall())
+            if "telescope_id" in shown:
+                shown["telescope_id"] = shown["telescope_id"].map(
+                    lambda value: names.get(value, f"Telescope #{value}") if pd.notna(value) else "Unknown"
+                )
+            if "measured_magnitude" in shown:
+                shown["measured_magnitude"] = shown["measured_magnitude"].map(
+                    lambda value: f"{value:.2f}" if pd.notna(value) else "Unknown"
+                )
+        elif table == "telescope":
+            cur.execute("SELECT observatory_id,name FROM observatory")
+            names = dict(cur.fetchall())
+            if "observatory_id" in shown:
+                shown["observatory_id"] = shown["observatory_id"].map(
+                    lambda value: names.get(value, f"Observatory #{value}") if pd.notna(value) else "Unknown"
+                )
+            if "aperture" in shown:
+                shown["aperture"] = shown["aperture"].map(
+                    lambda value: f"{value:.2f}" if pd.notna(value) else "Unknown"
+                )
+    return shown
+
+
 def render_browser(conn):
     st.title("Astronomy Database")
     table_options=list(ALLOWED_TABLES)
@@ -83,7 +157,8 @@ def render_browser(conn):
     st.caption(f"Showing {(page-1)*per_page+1 if total else 0:,}–{min(page*per_page,total):,} of {total:,} records")
     if not df.empty:
         show=[c for c in display_cols if c in df.columns]
-        st.dataframe(df[show],use_container_width=True,hide_index=True)
+        display_frame=_format_browser_rows(conn,table,df[show])
+        st.dataframe(display_frame,use_container_width=True,hide_index=True)
         pks=get_keys(conn,table)
         st.markdown("#### Open a record")
         key_rows=[]
