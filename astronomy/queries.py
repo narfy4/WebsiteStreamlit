@@ -23,7 +23,7 @@ def _show_query_table(frame, key, table_for_row, clickable_columns):
     event = st.dataframe(
         shown.style.apply(highlight, axis=0),
         use_container_width=True, hide_index=True,
-        on_select="rerun", selection_mode="single-cell", key=key)
+        on_select="rerun", selection_mode="single-cell", key=f"{key}_table")
     if event.selection.cells:
         cell = event.selection.cells[0]
         selected_cell = (cell.get("row"), cell.get("column")) if isinstance(cell, dict) else tuple(cell)
