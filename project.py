@@ -266,6 +266,7 @@ def _install_native_postgres() -> dict | None:
         "password": password,
         "install_dir": str(install_root),
         "data_dir": str(data_root),
+        "database_restored": False,
     }
     LOCAL_DATABASE_STATE.write_text(json.dumps(state, indent=2), encoding="utf-8")
     print(f"Installed separate PostgreSQL service '{service_name}' on localhost:{port}.")
@@ -295,9 +296,10 @@ def _prepare_bundled_database(state: dict) -> bool:
     pg_restore = _find_pg_tool("pg_restore", install_dir)
     psql = _find_pg_tool("psql", install_dir)
     createdb = _find_pg_tool("createdb", install_dir)
+    dropdb = _find_pg_tool("dropdb", install_dir)
     pg_isready = _find_pg_tool("pg_isready", install_dir)
 
-    if not all((pg_restore, psql, createdb, pg_isready)):
+    if not all((pg_restore, psql, createdb, dropdb, pg_isready)):
         print("The PostgreSQL command-line tools are missing from the installation.")
         return False
 
@@ -331,9 +333,21 @@ def _prepare_bundled_database(state: dict) -> bool:
         print(exists.stderr.strip())
         return False
 
-    if exists.stdout.strip() == "1":
+    if exists.stdout.strip() == "1" and state.get("database_restored") is True:
         print("The separate astronomy_db database already exists; preserving it without restoring over it.")
         return True
+
+    if exists.stdout.strip() == "1":
+        print("Removing an incomplete first-run database before retrying its restore...")
+        try:
+            subprocess.run(
+                [dropdb, "-h", "127.0.0.1", "-p", str(port), "-U", POSTGRES_SUPERUSER, "astronomy_db"],
+                env=command_env,
+                check=True,
+            )
+        except subprocess.CalledProcessError as exc:
+            print(f"Could not remove the incomplete project database (exit code {exc.returncode}).")
+            return False
 
     if not BACKUP_FILE.is_file() or BACKUP_FILE.stat().st_size == 0:
         print(f"Missing or empty database backup: {BACKUP_FILE}")
@@ -358,8 +372,15 @@ def _prepare_bundled_database(state: dict) -> bool:
     except subprocess.CalledProcessError as exc:
         print(f"Database creation or restore failed (exit code {exc.returncode}).")
         print("The original PostgreSQL installation and database were not used.")
+        subprocess.run(
+            [dropdb, "-h", "127.0.0.1", "-p", str(port), "-U", POSTGRES_SUPERUSER, "astronomy_db"],
+            env=command_env,
+            check=False,
+        )
         return False
 
+    state["database_restored"] = True
+    LOCAL_DATABASE_STATE.write_text(json.dumps(state, indent=2), encoding="utf-8")
     print("Database restore completed.")
     return True
 
