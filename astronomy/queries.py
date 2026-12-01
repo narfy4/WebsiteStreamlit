@@ -4,6 +4,39 @@ import pandas as pd
 import streamlit as st
 
 
+def _show_query_table(frame, key, table_for_row):
+    """Show query output with highlighted clickable labels and record navigation."""
+    if frame.empty:
+        st.info("No matching records were found.")
+        return
+    label_candidates = ("star_name", "host_star", "star_system", "catalog", "observatory", "telescope")
+    label_column = next((column for column in label_candidates if column in frame.columns), frame.columns[0])
+    shown = frame.copy()
+    shown[label_column] = shown[label_column].map(
+        lambda value: f"↗ {value}" if pd.notna(value) else "↗ Unknown")
+    def highlight(column):
+        if column.name == label_column:
+            return ["background-color: #f1e8fb; color: #63339a; font-weight: 700; text-decoration: underline;"] * len(column)
+        return [""] * len(column)
+    st.caption("↗ Select a highlighted name or value to open its database record.")
+    event = st.dataframe(
+        shown.style.apply(highlight, axis=0),
+        use_container_width=True, hide_index=True,
+        on_select="rerun", selection_mode="single-cell", key=key)
+    if event.selection.cells:
+        row_index, column_index = event.selection.cells[0]
+        target = table_for_row(frame.iloc[row_index], frame.columns[column_index])
+        if target:
+            table, keys = target
+            st.session_state["detail"] = (table, keys)
+            if table == "star":
+                st.session_state["selected_star_id"] = keys[0]
+                st.query_params["page"] = "Star Details"
+            else:
+                st.query_params["page"] = "Record Details"
+            st.rerun()
+
+
 def _options(conn, query, params=(), all_label="All"):
     with conn.cursor() as cur:
         cur.execute(query, params)
@@ -54,7 +87,8 @@ def render_database_queries(conn):
             """
             frame = _run_query(conn, query, (selected, selected))
             st.caption(f"{len(frame):,} matching stars")
-            st.dataframe(frame, use_container_width=True, hide_index=True)
+            _show_query_table(frame, "query_results_constellation",
+                lambda row, column: ("star", [row["star_id"]]))
 
     with tabs[1]:
         st.subheader("Stars in Star Systems")
@@ -76,7 +110,8 @@ def render_database_queries(conn):
             """
             frame = _run_query(conn, query, (selected, selected))
             st.caption(f"{len(frame):,} associated stars")
-            st.dataframe(frame, use_container_width=True, hide_index=True)
+            _show_query_table(frame, "query_results_systems",
+                lambda row, column: ("star", [row["star_id"]]) if column in ("star_name", "star_id") else ("starsystem", [row["system_id"]]))
 
     with tabs[2]:
         st.subheader("Planets and Their Host Stars")
@@ -99,7 +134,8 @@ def render_database_queries(conn):
             """
             frame = _run_query(conn, query, (selected, selected))
             st.caption(f"{len(frame):,} planets")
-            st.dataframe(frame, use_container_width=True, hide_index=True)
+            _show_query_table(frame, "query_results_planets",
+                lambda row, column: ("star", [row["star_id"]]) if column in ("host_star", "star_id") else ("planet", [row["star_id"], row["planet_letter"]]))
 
     with tabs[3]:
         st.subheader("Observations, Telescopes, and Observatories")
@@ -110,8 +146,8 @@ def render_database_queries(conn):
         if st.button("Run Observation Query", key="run_observations", type="primary"):
             query = """
                 SELECT o.observation_id, o.observation_date, o.filter_band,
-                       t.name AS telescope, ob.name AS observatory,
-                       t.aperture, t.type AS telescope_type
+                       o.telescope_id, t.name AS telescope, t.observatory_id,
+                       ob.name AS observatory, t.aperture, t.type AS telescope_type
                 FROM observation AS o
                 JOIN telescope AS t ON o.telescope_id = t.telescope_id
                 JOIN observatory AS ob ON t.observatory_id = ob.observatory_id
@@ -121,7 +157,8 @@ def render_database_queries(conn):
             """
             frame = _run_query(conn, query, (selected, selected))
             st.caption(f"{len(frame):,} observations")
-            st.dataframe(frame, use_container_width=True, hide_index=True)
+            _show_query_table(frame, "query_results_observations",
+                lambda row, column: ("telescope", [row["telescope_id"]]) if column in ("telescope", "telescope_id", "telescope_type", "aperture") else (("observatory", [row["observatory_id"]]) if column in ("observatory", "observatory_id") else ("observation", [row["observation_id"]])))
 
     with tabs[4]:
         st.subheader("Catalog Coverage")
@@ -138,4 +175,5 @@ def render_database_queries(conn):
             """
             frame = _run_query(conn, query)
             st.caption(f"{len(frame):,} catalogs")
-            st.dataframe(frame, use_container_width=True, hide_index=True)
+            _show_query_table(frame, "query_results_catalogs",
+                lambda row, column: ("catalog", [row["catalog_id"]]))
