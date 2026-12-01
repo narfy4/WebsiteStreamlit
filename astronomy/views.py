@@ -129,6 +129,24 @@ def _format_browser_rows(conn, table, frame):
     return shown
 
 
+
+def _selected_cell(event):
+    """Return the selected (row, column) from a Streamlit dataframe event."""
+    cells = event.selection.cells
+    return tuple(cells[0]) if cells else None
+
+
+def _open_record(table, key_values):
+    """Navigate directly to the selected database record."""
+    key_values = [to_python_value(value) for value in key_values]
+    if table == "star":
+        st.session_state["selected_star_id"] = key_values[0]
+        st.query_params["page"] = "Star Details"
+    else:
+        st.session_state["detail"] = (table, key_values)
+        st.query_params["page"] = "Record Details"
+    st.rerun()
+
 def render_browser(conn):
     st.title("Astronomy Database")
     table_options=list(ALLOWED_TABLES)
@@ -164,24 +182,19 @@ def render_browser(conn):
     if not df.empty:
         show=[c for c in display_cols if c in df.columns]
         display_frame=_format_browser_rows(conn,table,df[show])
-        st.dataframe(display_frame,use_container_width=True,hide_index=True)
-        pks=get_keys(conn,table)
-        st.markdown("#### Open a record")
-        key_rows=[]
-        for _,r in df.iterrows():
-            vals=[to_python_value(r[k]) for k in pks]
-            label=" / ".join(str(r.get(c,"")) for c in ["name","designation","class_code","abbreviation","observation_date"] if c in df.columns and pd.notna(r.get(c)))
-            if not label: label=" / ".join(map(str,vals))
-            key_rows.append((label,vals))
-        chosen=st.selectbox("Record",range(len(key_rows)),format_func=lambda i:key_rows[i][0])
-        if st.button("Open Details",type="primary"):
-            if table=="star":
-                st.session_state["selected_star_id"]=key_rows[chosen][1][0]
-                st.query_params["page"]="Star Details"
-            else:
-                st.session_state["detail"]=(table,key_rows[chosen][1])
-                st.query_params["page"]="Record Details"
-            st.rerun()
+        table_event = st.dataframe(
+            display_frame,
+            use_container_width=True,
+            hide_index=True,
+            on_select="rerun",
+            selection_mode="single-cell",
+            key=f"browse_table_{table}",
+        )
+        selected_cell = _selected_cell(table_event)
+        if selected_cell is not None:
+            selected_row = selected_cell[0]
+            primary_keys = get_keys(conn, table)
+            _open_record(table, [df.iloc[selected_row][key] for key in primary_keys])
     else: st.info("No records match the current search.")
     if st.session_state.pop("generic_detail",False):
         detail=st.session_state.pop("detail",None)
@@ -264,37 +277,42 @@ def render_generic_detail(conn,table,key_values):
     outgoing,incoming=related_records(conn,table,record)
     if outgoing:
         st.markdown("#### References")
-        for target,col,value,source_col in outgoing:
+        reference_rows = []
+        reference_targets = []
+        for target, col, value, source_col in outgoing:
             with conn.cursor() as cur:
                 cur.execute(
                     sql.SQL("SELECT * FROM {} WHERE {}=%s LIMIT 1").format(
-                        sql.Identifier(target),sql.Identifier(col)
+                        sql.Identifier(target), sql.Identifier(col)
                     ),
-                    (value,)
+                    (value,),
                 )
-                row=cur.fetchone()
-                names=[d.name for d in cur.description] if row else []
+                row = cur.fetchone()
+                names = [d.name for d in cur.description] if row else []
             if row:
-                item=dict(zip(names,row))
-                title=next(
-                    (str(item[x]) for x in ("name","designation","class_code","abbreviation","model_name")
-                     if item.get(x) is not None),
-                    str(value)
+                item = dict(zip(names, row))
+                title = next(
+                    (str(item[field]) for field in ("name", "designation", "class_code", "abbreviation", "model_name")
+                     if item.get(field) is not None),
+                    str(value),
                 )
-                target_keys=get_keys(conn,target)
-                target_values=[item[k] for k in target_keys]
-                if target=="star":
-                    if st.button(f"Open Star: {title}",key=f"out_{table}_{source_col}_{value}"):
-                        st.session_state["selected_star_id"]=target_values[0]
-                        st.query_params["page"]="Star Details"
-                        st.rerun()
-                elif st.button(
-                    f"Open {TABLE_LABELS.get(target,target)}: {title}",
-                    key=f"out_{table}_{source_col}_{value}"
-                ):
-                    st.session_state["detail"]=(target,target_values)
-                    st.query_params["page"]="Record Details"
-                    st.rerun()
+                reference_rows.append({
+                    "Relationship": TABLE_LABELS.get(target, target),
+                    "Linked Record": title,
+                })
+                reference_targets.append((target, [item[key] for key in get_keys(conn, target)]))
+        if reference_rows:
+            reference_event = st.dataframe(
+                pd.DataFrame(reference_rows),
+                hide_index=True,
+                use_container_width=True,
+                on_select="rerun",
+                selection_mode="single-cell",
+                key=f"outgoing_references_{table}_{'_'.join(map(str, key_values))}",
+            )
+            selected_reference = _selected_cell(reference_event)
+            if selected_reference is not None:
+                _open_record(*reference_targets[selected_reference[0]])
 
     for source,col,value,_ in incoming:
         with conn.cursor() as cur:
@@ -338,35 +356,19 @@ def render_generic_detail(conn,table,key_values):
                         labels.append(f"{TABLE_LABELS.get(target_table,target_table)}: {target_label}")
                 reference_labels.append(" · ".join(labels) if labels else "None")
             frame["Related References"]=reference_labels
-            st.dataframe(frame,use_container_width=True,hide_index=True)
-            source_keys=get_keys(conn,source)
-            choices=[]
-            for _,row in frame.iterrows():
-                vals=[to_python_value(row[k]) for k in source_keys]
-                label=next(
-                    (str(row[x]) for x in ("name","designation","class_code","abbreviation","model_name")
-                     if x in row.index and pd.notna(row[x])),
-                    " / ".join(map(str,vals))
-                )
-                choices.append((label,vals))
-            if choices:
-                selected=st.selectbox(
-                    f"Open related {TABLE_LABELS.get(source,source)} record",
-                    range(len(choices)),
-                    format_func=lambda i:choices[i][0],
-                    key=f"incoming_select_{table}_{source}_{col}"
-                )
-                if st.button(
-                    f"Open Related {TABLE_LABELS.get(source,source)}",
-                    key=f"incoming_open_{table}_{source}_{col}"
-                ):
-                    if source=="star":
-                        st.session_state["selected_star_id"]=choices[selected][1][0]
-                        st.query_params["page"]="Star Details"
-                    else:
-                        st.session_state["detail"]=(source,choices[selected][1])
-                        st.query_params["page"]="Record Details"
-                    st.rerun()
+            incoming_event = st.dataframe(
+                frame,
+                use_container_width=True,
+                hide_index=True,
+                on_select="rerun",
+                selection_mode="single-cell",
+                key=f"incoming_records_{table}_{source}_{col}",
+            )
+            selected_related = _selected_cell(incoming_event)
+            if selected_related is not None:
+                source_keys = get_keys(conn, source)
+                related_row = frame.iloc[selected_related[0]]
+                _open_record(source, [related_row[key] for key in source_keys])
 
 def render_star_detail(conn):
     st.title("Star Details")
@@ -420,26 +422,31 @@ def render_star_detail(conn):
             system = cur.fetchone()
     st.caption(constellation_name + (f" · {star.get('class_code')}" if star.get('class_code') else ""))
 
-    # Restore clickable relationships from the original Flask star detail page.
-    link_columns = st.columns(3)
+    # Related database values are selectable directly in this table.
+    relationship_rows = {}
+    relationship_targets = {}
     if constellation:
-        with link_columns[0]:
-            if st.button(f"Open Constellation: {constellation[0]}", key=f"star_constellation_{star['star_id']}"):
-                st.session_state["detail"] = ("constellation", [star["constellation_abbreviation"]])
-                st.query_params["page"] = "Record Details"
-                st.rerun()
+        relationship_rows["Constellation"] = constellation[0]
+        relationship_targets["Constellation"] = ("constellation", [star["constellation_abbreviation"]])
     if spectral and star.get("class_code"):
-        with link_columns[1]:
-            if st.button(f"Open Spectral Class: {star['class_code']}", key=f"star_spectral_{star['star_id']}"):
-                st.session_state["detail"] = ("spectralclass", [star["class_code"]])
-                st.query_params["page"] = "Record Details"
-                st.rerun()
+        relationship_rows["Spectral Class"] = star["class_code"]
+        relationship_targets["Spectral Class"] = ("spectralclass", [star["class_code"]])
     if system:
-        with link_columns[2]:
-            if st.button(f"Open Star System: {system[1] or f'System #{system[0]}'}", key=f"star_system_{star['star_id']}"):
-                st.session_state["detail"] = ("starsystem", [system[0]])
-                st.query_params["page"] = "Record Details"
-                st.rerun()
+        relationship_rows["Star System"] = system[1] or f"System #{system[0]}"
+        relationship_targets["Star System"] = ("starsystem", [system[0]])
+    if relationship_rows:
+        relationship_event = st.dataframe(
+            pd.DataFrame([relationship_rows]),
+            hide_index=True,
+            use_container_width=True,
+            on_select="rerun",
+            selection_mode="single-cell",
+            key=f"star_relationships_{star['star_id']}",
+        )
+        selected_relationship = _selected_cell(relationship_event)
+        if selected_relationship is not None:
+            selected_column = list(relationship_rows.keys())[selected_relationship[1]]
+            _open_record(*relationship_targets[selected_column])
 
     st.markdown('<div class="astro-card">',unsafe_allow_html=True)
     st.subheader("Physical Properties")
@@ -464,10 +471,19 @@ def render_star_detail(conn):
     st.dataframe(pd.DataFrame([{"Property":k,"Value":v} for k,v in position]),hide_index=True,use_container_width=True)
     st.subheader("Star System")
     if system:
-        st.dataframe(pd.DataFrame([
-            {"Property":"System Name","Value":system[1] or "Unnamed Star System"},
-            {"Property":"System ID","Value":system[0]},
-        ]),hide_index=True,use_container_width=True)
+        system_event = st.dataframe(
+            pd.DataFrame([{
+                "Star System": system[1] or f"System #{system[0]}",
+                "System ID": system[0],
+            }]),
+            hide_index=True,
+            use_container_width=True,
+            on_select="rerun",
+            selection_mode="single-cell",
+            key=f"star_system_table_{star['star_id']}",
+        )
+        if _selected_cell(system_event) is not None:
+            _open_record("starsystem", [system[0]])
     else:
         st.info("No star system is currently associated with this star.")
     st.markdown("</div>",unsafe_allow_html=True)
