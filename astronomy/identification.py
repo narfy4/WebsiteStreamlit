@@ -1,255 +1,305 @@
-"""Astronomical image identification for the Streamlit application.
+"""Streamlit adapter for the original astronomy identification backend.
 
-FITS images use their embedded celestial WCS. Raster images are plate-solved
-through Astrometry.net before source detection and catalog matching.
+The detector, geometric matcher, FITS WCS matcher, confidence calculations,
+selected-star validation, and reference-image comparison are ported from the
+original Flask project's app/identification.py and ml/ package. PostgreSQL
+access uses the existing psycopg2 connection; the database schema is unchanged.
 """
 from __future__ import annotations
 
-import json
-import os
-import time
 from pathlib import Path
+import logging
 
 import numpy as np
-import requests
-import sep
-from astropy.coordinates import SkyCoord
-from astropy.io import fits
-from astropy.wcs import WCS
-from astropy.wcs.utils import proj_plane_pixel_scales
-import astropy.units as u
+from PIL import Image, ImageOps
+
+from ml.detect_stars import detect_stars
+from ml.match_stars import MODEL_NAME, MODEL_VERSION, SETTINGS, Catalog, identify
+from ml.fits_identification import identify_fits
+
+MAX_WORKING_WIDTH = 1600
+_catalog: Catalog | None = None
 
 
-ASTROMETRY_API = "https://nova.astrometry.net/api"
-ASTROMETRY_BASE = "https://nova.astrometry.net"
-MATCH_RADIUS_ARCSEC = 10.0
+def get_catalog(conn) -> Catalog:
+    """Load the same magnitude-limited HYG catalog used by the Flask backend."""
+    global _catalog
+    if _catalog is None:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT star_id, name, right_ascension, declination,
+                       apparent_magnitude
+                FROM star
+                WHERE apparent_magnitude IS NOT NULL
+                  AND apparent_magnitude <= %s
+                  AND right_ascension IS NOT NULL
+                  AND declination IS NOT NULL
+                """,
+                (SETTINGS["catalog_mag_limit"],),
+            )
+            _catalog = Catalog(cur.fetchall())
+    return _catalog
 
 
-def _load_fits(path: Path):
-    with fits.open(path, memmap=False) as hdul:
-        hdu = next(
-            (item for item in hdul
-             if item.data is not None and getattr(item.data, "ndim", 0) == 2),
-            None,
+def _star_radial_profile(pixels, x, y, radius=12, bins=16):
+    """Original normalized radial brightness profile used for reference checks."""
+    if pixels is None or pixels.ndim != 2:
+        return None
+    height, width = pixels.shape
+    center_x, center_y = int(round(float(x))), int(round(float(y)))
+    if not (0 <= center_x < width and 0 <= center_y < height):
+        return None
+    padded = np.pad(pixels, ((radius, radius), (radius, radius)), mode="edge")
+    px, py = center_x + radius, center_y + radius
+    patch = padded[py-radius:py+radius+1, px-radius:px+radius+1]
+    yy, xx = np.indices(patch.shape)
+    distances = np.sqrt((xx-radius)**2 + (yy-radius)**2)
+    outer = patch[distances >= radius * 0.75]
+    if outer.size == 0:
+        return None
+    signal = np.clip(patch - float(np.median(outer)), 0.0, None)
+    edges = np.linspace(0.0, radius + 1e-6, bins + 1)
+    profile = np.zeros(bins, dtype=np.float32)
+    for i in range(bins):
+        annulus = (distances >= edges[i]) & (distances < edges[i+1])
+        values = signal[annulus]
+        if values.size:
+            profile[i] = float(np.mean(values))
+    total = float(profile.sum())
+    if not np.isfinite(total) or total <= 0:
+        return None
+    return profile / total
+
+
+def _load_comparison_pixels(image_path):
+    image_path = Path(image_path)
+    if image_path.suffix.lower() in {".fits", ".fit", ".fts"}:
+        from astropy.io import fits
+        with fits.open(image_path, memmap=False) as hdul:
+            hdu = next((h for h in hdul if h.data is not None and h.data.ndim == 2), None)
+            if hdu is None:
+                return None
+            pixels = np.asarray(hdu.data, dtype=np.float32)
+    else:
+        with Image.open(image_path) as source:
+            pixels = np.asarray(ImageOps.exif_transpose(source).convert("L"), dtype=np.float32)
+    if pixels.ndim != 2:
+        return None
+    finite = np.isfinite(pixels)
+    if not finite.any():
+        return None
+    pixels[~finite] = float(np.median(pixels[finite]))
+    return pixels
+
+
+def _compare_with_prior_uploads(conn, image_id, selected_star_id, image_path,
+                                selected_x, selected_y, limit=25):
+    """Compare the selected star against prior successful uploads of that star."""
+    result = {
+        "status": "no_reference_images",
+        "method": "normalized_radial_brightness_profile",
+        "compared_images": 0,
+        "best_similarity_percent": None,
+        "references": [],
+    }
+    try:
+        current_profile = _star_radial_profile(
+            _load_comparison_pixels(image_path), selected_x, selected_y
         )
-        if hdu is None:
-            raise ValueError("The FITS file does not contain a two-dimensional image.")
-        data = np.asarray(hdu.data, dtype=np.float32)
-        wcs = WCS(hdu.header).celestial
-    if not wcs.has_celestial:
-        raise ValueError("The FITS image does not contain celestial WCS coordinates.")
-    if not np.isfinite(data).any():
-        raise ValueError("The FITS image contains no finite pixel values.")
-    data = np.ascontiguousarray(np.nan_to_num(data, copy=True), dtype=np.float32)
-    return data, wcs
+        if current_profile is None:
+            result.update(status="unavailable", message="Could not extract a usable brightness profile from the uploaded image.")
+            return result
+
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT i.image_id, i.file_path, ir.x_position, ir.y_position
+                FROM image i
+                JOIN identificationresult ir ON ir.image_id = i.image_id
+                WHERE i.star_id = %s
+                  AND ir.star_id = %s
+                  AND i.file_path LIKE 'uploaded_star_images/%%'
+                  AND i.image_id <> %s
+                ORDER BY i.image_id DESC
+                LIMIT %s
+                """,
+                (selected_star_id, selected_star_id, image_id, limit),
+            )
+            prior_uploads = cur.fetchall()
+
+        dataset_root = Path(image_path).parent.parent.resolve()
+        comparisons = []
+        for prior_id, file_path, x, y in prior_uploads:
+            if not file_path:
+                continue
+            reference_path = (dataset_root / file_path).resolve()
+            if not reference_path.is_relative_to(dataset_root) or not reference_path.is_file():
+                continue
+            profile = _star_radial_profile(_load_comparison_pixels(reference_path), x, y)
+            if profile is None:
+                continue
+            denominator = float(np.linalg.norm(current_profile) * np.linalg.norm(profile))
+            if denominator <= 0:
+                continue
+            similarity = float(np.clip(np.dot(current_profile, profile) / denominator, 0.0, 1.0))
+            comparisons.append({"image_id": int(prior_id), "similarity_percent": round(similarity * 100.0, 1)})
+        comparisons.sort(key=lambda item: item["similarity_percent"], reverse=True)
+        if comparisons:
+            result.update(
+                status="compared",
+                compared_images=len(comparisons),
+                best_similarity_percent=comparisons[0]["similarity_percent"],
+                references=comparisons[:5],
+            )
+        return result
+    except Exception:
+        logging.getLogger(__name__).exception("Reference-image comparison failed.")
+        result.update(status="unavailable", message="The image was identified, but reference comparison could not be completed.")
+        return result
 
 
-def _detect_sources(data, threshold=2.0):
-    data = np.ascontiguousarray(data, dtype=np.float32)
-    background = sep.Background(data)
-    cleaned = np.ascontiguousarray(data - background.back(), dtype=np.float32)
-    objects = sep.extract(cleaned, threshold, err=background.globalrms)
-    return objects
-
-
-def _match_catalog(conn, objects, wcs, max_separation=MATCH_RADIUS_ARCSEC):
-    if len(objects) == 0:
-        return []
-    detected = SkyCoord.from_pixel(objects["x"], objects["y"], wcs, origin=0)
+def _get_model_version(conn, model_name, model_version):
     with conn.cursor() as cur:
-        cur.execute("""
-            SELECT star_id, name, right_ascension, declination
-            FROM star
-            WHERE right_ascension IS NOT NULL AND declination IS NOT NULL
-        """)
-        rows = cur.fetchall()
-    if not rows:
-        return []
-    catalog = SkyCoord(
-        [row[2] for row in rows] * u.deg,
-        [row[3] for row in rows] * u.deg,
-    )
-    indices, separations, _ = detected.match_to_catalog_sky(catalog)
-    candidates = []
-    for i, catalog_index in enumerate(indices):
-        separation = float(separations[i].arcsec)
-        if separation <= max_separation:
-            candidates.append((separation, i, catalog_index))
-    # Prefer the closest detection when multiple detections map to one catalog star.
-    candidates.sort(key=lambda item: item[0])
-    used_stars = set()
-    matches = []
-    for separation, detection_index, catalog_index in candidates:
-        star_id, name, _, _ = rows[catalog_index]
-        if star_id in used_stars:
-            continue
-        used_stars.add(star_id)
-        sky = detected[detection_index]
-        matches.append({
-            "star_id": star_id,
-            "name": name,
-            "x_position": float(objects["x"][detection_index]),
-            "y_position": float(objects["y"][detection_index]),
-            "flux": float(objects["flux"][detection_index]),
-            "separation": separation,
-            "detected_ra": float(sky.ra.deg),
-            "detected_dec": float(sky.dec.deg),
-        })
-    return matches
+        cur.execute(
+            "SELECT model_version_id FROM mlmodelversion WHERE model_name=%s AND version=%s",
+            (model_name, model_version),
+        )
+        row = cur.fetchone()
+        if row:
+            return row[0]
+        cur.execute(
+            "INSERT INTO mlmodelversion (model_name, version) VALUES (%s, %s) RETURNING model_version_id",
+            (model_name, model_version),
+        )
+        return cur.fetchone()[0]
 
 
-def _save_matches(conn, image_id, matches, model_version_id=1):
-    if not matches:
-        return 0
+def identify_upload(conn, image_id, selected_star_id, image_path,
+                    center_ra=None, center_dec=None, field_of_view=None):
+    """Run the original upload-identification workflow using the Streamlit DB connection.
+
+    The caller owns the transaction: it must commit only when status == 'solved',
+    and roll back/delete the uploaded file otherwise.
+    """
+    image_path = Path(image_path)
+    is_fits = image_path.suffix.lower() in {".fits", ".fit", ".fts"}
+    catalog = get_catalog(conn)
+
+    if is_fits:
+        result = identify_fits(image_path, catalog, selected_star_id)
+        model_name = "FITS WCS Star Matcher"
+        model_version = "1.0"
+        scale = 1.0
+    else:
+        if center_ra is None or center_dec is None or field_of_view is None:
+            return {
+                "status": "skipped",
+                "message": "Enter the center RA/Dec and field of view to identify this image.",
+            }
+        with Image.open(image_path) as source:
+            image = ImageOps.exif_transpose(source).convert("L")
+        full_width, full_height = image.size
+        scale = 1.0
+        if full_width > MAX_WORKING_WIDTH:
+            scale = MAX_WORKING_WIDTH / full_width
+            image = image.resize(
+                (MAX_WORKING_WIDTH, round(full_height * scale)),
+                Image.Resampling.LANCZOS,
+            )
+        pixels = np.asarray(image, dtype=np.float32)
+        height, width = pixels.shape
+        detections = detect_stars(pixels)
+        result = identify(
+            detections, width, height, center_ra, center_dec,
+            field_of_view, catalog, anchor_star_id=selected_star_id,
+        )
+        model_name, model_version = MODEL_NAME, MODEL_VERSION
+
+    detections_count = result.get("detections", result.get("stats", {}).get("detections", 0))
+    if not result.get("solved"):
+        return {
+            "status": "not_solved",
+            "detections": detections_count,
+            "message": (
+                f"Found {detections_count} stars but could not identify the image: "
+                f"{result.get('reason', 'identification failed')}"
+            ),
+        }
+
+    named = [m for m in result["matches"] if m.get("star_id") is not None]
+    if not any(int(m["star_id"]) == int(selected_star_id) for m in named):
+        return {
+            "status": "not_solved",
+            "detections": detections_count,
+            "identified": len(named),
+            "message": "The selected star was not found. The identification was rejected.",
+        }
+
+    model_version_id = _get_model_version(conn, model_name, model_version)
+    rows = [
+        (
+            image_id, model_version_id, m["star_id"],
+            round(m["x"] / scale, 2), round(m["y"] / scale, 2),
+            m["confidence"], m["ra"], m["dec"],
+        )
+        for m in named
+    ]
     with conn.cursor() as cur:
-        for match in matches:
-            confidence = max(0.0, 1.0 - match["separation"] / MATCH_RADIUS_ARCSEC)
-            cur.execute("""
+        if rows:
+            cur.executemany(
+                """
                 INSERT INTO identificationresult
                     (image_id, model_version_id, star_id, x_position, y_position,
                      confidence_score, detected_right_ascension, detected_declination)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-            """, (
-                image_id, model_version_id, match["star_id"],
-                match["x_position"], match["y_position"], confidence,
-                match["detected_ra"], match["detected_dec"],
-            ))
-    conn.commit()
-    return len(matches)
-
-
-def identify_fits_image(conn, file_path, image_id=None, model_version_id=1):
-    data, wcs = _load_fits(Path(file_path))
-    objects = _detect_sources(data)
-    matches = _match_catalog(conn, objects, wcs)
-    saved = _save_matches(conn, image_id, matches, model_version_id) if image_id is not None else 0
-    return {
-        "detected_sources": int(len(objects)),
-        "matched_stars": len(matches),
-        "saved_results": saved,
-        "matches": matches,
-    }
-
-
-def _astrometry_solve(image_path, output_path, center_ra=None, center_dec=None,
-                      field_of_view=None, timeout=300, poll_interval=5):
-    api_key = os.getenv("ASTROMETRY_API_KEY")
-    if not api_key:
-        raise RuntimeError(
-            "Raster-image identification requires ASTROMETRY_API_KEY in your .env file. "
-            "FITS images with WCS do not require this key."
-        )
-    client = requests.Session()
-    deadline = time.monotonic() + timeout
-    try:
-        response = client.post(
-            f"{ASTROMETRY_API}/login",
-            data={"request-json": json.dumps({"apikey": api_key})},
-            timeout=30,
-        )
-        response.raise_for_status()
-        login = response.json()
-        if login.get("status") != "success":
-            raise RuntimeError("Astrometry.net authentication failed.")
-
-        options = {
-            "session": login["session"],
-            "publicly_visible": "n",
-            "allow_commercial_use": "d",
-            "allow_modifications": "d",
-        }
-        if center_ra is not None or center_dec is not None:
-            if center_ra is None or center_dec is None:
-                raise ValueError("Provide both center RA and center Dec, or neither.")
-            options.update({
-                "center_ra": float(center_ra),
-                "center_dec": float(center_dec),
-                "radius": 5.0,
-            })
-        if field_of_view is not None:
-            fov = float(field_of_view)
-            if fov <= 0:
-                raise ValueError("Field of view must be greater than zero.")
-            options.update({
-                "scale_units": "degwidth",
-                "scale_type": "ul",
-                "scale_lower": fov * 0.8,
-                "scale_upper": fov * 1.2,
-            })
-
-        with Path(image_path).open("rb") as image_file:
-            response = client.post(
-                f"{ASTROMETRY_API}/upload",
-                data={"request-json": json.dumps(options)},
-                files={"file": (Path(image_path).name, image_file, "application/octet-stream")},
-                timeout=120,
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
+                """,
+                rows,
             )
-        response.raise_for_status()
-        upload = response.json()
-        if upload.get("status") != "success":
-            raise RuntimeError("Astrometry.net rejected the image.")
-        submission_id = upload["subid"]
+        solution = result["solution"]
+        cur.execute(
+            """
+            UPDATE image
+            SET center_right_ascension=%s, center_declination=%s, field_of_view=%s
+            WHERE image_id=%s
+            """,
+            (solution["center_ra"], solution["center_dec"], solution["fov_deg"], image_id),
+        )
 
-        job_id = None
-        while time.monotonic() < deadline:
-            response = client.get(f"{ASTROMETRY_API}/submissions/{submission_id}", timeout=30)
-            response.raise_for_status()
-            submission = response.json()
-            jobs = submission.get("jobs") or []
-            if jobs:
-                job_id = jobs[0]
-                break
-            if submission.get("processing_finished") not in (None, "", "None", "null"):
-                raise RuntimeError("Astrometry.net finished without producing a plate-solving job.")
-            time.sleep(poll_interval)
-        if job_id is None:
-            raise TimeoutError("Timed out waiting for Astrometry.net to create a job.")
+    top = sorted(named, key=lambda m: m["magnitude"])[:20]
+    hyg = {}
+    if top:
+        ids = [m["star_id"] for m in top]
+        with conn.cursor() as cur:
+            cur.execute("SELECT star_id, hyg_id FROM star WHERE star_id = ANY(%s)", (ids,))
+            hyg = dict(cur.fetchall())
 
-        while time.monotonic() < deadline:
-            response = client.get(f"{ASTROMETRY_API}/jobs/{job_id}", timeout=30)
-            response.raise_for_status()
-            status = response.json().get("status")
-            if status == "success":
-                break
-            if status == "failure":
-                raise RuntimeError("Astrometry.net could not solve this image.")
-            time.sleep(poll_interval)
-        else:
-            raise TimeoutError("Timed out waiting for Astrometry.net to solve the image.")
-
-        response = client.get(f"{ASTROMETRY_BASE}/new_fits_file/{job_id}", timeout=120)
-        response.raise_for_status()
-        if not response.content:
-            raise RuntimeError("Astrometry.net returned an empty FITS file.")
-        output_path = Path(output_path)
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        output_path.write_bytes(response.content)
-        return {"submission_id": submission_id, "job_id": job_id, "solved_fits_path": str(output_path)}
-    finally:
-        client.close()
-
-
-def identify_image(conn, file_path, image_id=None, center_ra=None, center_dec=None,
-                   field_of_view=None, model_version_id=1, timeout=300):
-    path = Path(file_path)
-    if not path.is_file():
-        raise FileNotFoundError(f"Image file not found: {path}")
-    if path.suffix.lower() in {".fits", ".fit", ".fts"}:
-        return identify_fits_image(conn, path, image_id, model_version_id)
-
-    solved_path = path.with_name(f"{path.stem}_solved.fits")
-    plate = _astrometry_solve(
-        path, solved_path, center_ra, center_dec, field_of_view, timeout=timeout
+    selected_match = next(m for m in named if int(m["star_id"]) == int(selected_star_id))
+    reference_comparison = _compare_with_prior_uploads(
+        conn, image_id, selected_star_id, image_path,
+        selected_match["x"] / scale, selected_match["y"] / scale,
     )
-    result = identify_fits_image(conn, solved_path, image_id, model_version_id)
-    result["plate_solution"] = plate
-    return result
-
-
-def fits_center_and_fov(file_path):
-    """Return (RA degrees, Dec degrees, approximate width degrees) from FITS WCS."""
-    data, wcs = _load_fits(Path(file_path))
-    height, width = data.shape
-    center = wcs.pixel_to_world((width - 1) / 2, (height - 1) / 2)
-    scales = np.asarray(proj_plane_pixel_scales(wcs)) * np.array([width, height])
-    return float(center.ra.deg), float(center.dec.deg), float(np.max(scales))
+    response = {
+        "status": "solved",
+        "model": f"{model_name} v{model_version}",
+        "detections": detections_count,
+        "identified": len(named),
+        "image_confidence": result["stats"]["image_confidence"],
+        "fit_error_px": round(result["stats"]["rms_px"] / scale, 2),
+        "solution": solution,
+        "reference_comparison": reference_comparison,
+        "stars": [
+            {
+                "star_id": m["star_id"],
+                "hyg_id": hyg.get(m["star_id"]),
+                "name": m["name"],
+                "magnitude": m["magnitude"],
+                "confidence": m["confidence"],
+                "x": round(m["x"] / scale, 1),
+                "y": round(m["y"] / scale, 1),
+            }
+            for m in top
+        ],
+        "matches": named,
+    }
+    return response
