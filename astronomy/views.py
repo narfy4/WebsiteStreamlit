@@ -497,7 +497,7 @@ def render_star_detail(conn):
     if not stars:
         st.info("No matching stars found."); return
     default_index=next((i for i,row in enumerate(stars) if row[0]==requested_star_id),0)
-    chosen=st.selectbox("Select Star",stars,index=default_index,format_func=lambda r:f"{r[1] or 'Unnamed Star'} (HYG {r[2]}) — ID {r[0]}")
+    chosen=st.selectbox("Select Star",stars,index=default_index,format_func=lambda r:f"{r[1] or 'Unnamed Star'} (HYG {r[2]}) — ID {r[0]}",key=f"star_selector_{requested_star_id if requested_star_id is not None else 'default'}")
     star=fetch_record(conn,"star",[chosen[0]])
     if not star: return
     st.header(star.get("name") or "Unnamed Star")
