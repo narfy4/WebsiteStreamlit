@@ -1,8 +1,9 @@
 # Astronomy Database — Streamlit
 
 This is a self-contained Streamlit version of the astronomy portion of `narfy4/Website`.
-It runs a project-local PostgreSQL 18 container restored from the bundled database
-backup. It does not connect to or modify the developer's separate local database.
+On Windows, its launcher installs and runs a separate native PostgreSQL 18 Windows
+service restored from the bundled database backup. It does not connect to or modify
+an existing PostgreSQL installation or database on the computer.
 
 ## Preserved astronomy backend
 
