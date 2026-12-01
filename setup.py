@@ -107,8 +107,8 @@ def _export_database() -> int:
     export_dir.mkdir(parents=True, exist_ok=True)
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     backup_file = export_dir / f"{database}_{timestamp}.dump"
-    schema_file = export_dir / "schema.sql"
-    data_file = export_dir / "insertion.sql"
+    schema_file = ROOT / "schema.sql"
+    data_file = ROOT / "insertion.sql"
     connection_args = ["--host", host, "--port", port, "--username", username, "--dbname", database, "--no-owner", "--no-privileges"]
     command_env = os.environ.copy()
     if password:
@@ -132,6 +132,7 @@ def _export_database() -> int:
     print(f"  Full backup: {backup_file}")
     print(f"  Schema:      {schema_file}")
     print(f"  Data SQL:    {data_file}")
+    print("  Both SQL files are saved beside project.py.")
     print("The source database was not modified.")
     print("Keep these exports private: they may contain account details and password hashes.")
     print("Uploaded image files are stored separately from PostgreSQL.")
