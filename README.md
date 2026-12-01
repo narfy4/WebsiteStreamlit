@@ -122,73 +122,54 @@ relative `file_path` values when the corresponding local files are present.
 
 ## One-command setup and launch
 
-This repository includes the Streamlit application, its astronomy algorithms,
-the tracked reference FITS/PNG datasets, and a Docker-based PostgreSQL runtime.
-A separate PostgreSQL installation and a manually configured database are not
-required. **Docker Desktop** and Python 3.10+ must be installed.
+The repository includes the Streamlit application, the astronomy backend, the
+reference FITS/PNG datasets, and the complete PostgreSQL backup at
+`database/astronomy_db.dump`.
 
-The repository must include the complete database backup at
-`database/astronomy_db.dump`. This is the original PostgreSQL custom-format
-backup produced by `py project.py export`; it contains the schema and records.
-The backup is generated from the original database, not recreated from sample data.
-The current repository setup is ready to restore it, but the binary backup still
-has to be copied into that path and committed.
-
-Once that backup has been added to the repository, a classmate can run:
+On a Windows 10/11 computer with Python 3.10+ and Windows Package Manager
+(`winget`) available, download the repository and run:
 
 ```powershell
 py project.py run
 ```
 
-The command prepares the Python virtual environment and dependencies if needed,
-starts PostgreSQL 18 in Docker, restores the included backup on the first run,
-and launches Streamlit. Docker stores the database in a named volume so later
-runs do not restore over changes made during use. The app connects to the local
-container on port 55432; it does not connect to or modify an existing local
-PostgreSQL instance on port 5432.
+The command installs the Python dependencies, downloads the official PostgreSQL
+18 Windows installer through winget if needed, and installs a **separate native
+Windows PostgreSQL service** for this project. Windows may display a User
+Account Control prompt because installing a database service requires
+administrator approval.
 
-To stop the app, press `Ctrl+C`. The database container remains available for
-the next run. To stop the container without deleting its data:
+The project database uses its own data directory, Windows service, and an
+available localhost port starting at 55432. It does not connect to, overwrite,
+or modify an existing PostgreSQL service or database on the computer. The
+script creates the separate `astronomy_db` database and restores the bundled
+backup only on first setup. Later runs preserve changes made to this project
+database.
 
-```powershell
-docker compose stop
-```
+A randomly generated local database password is stored in the ignored
+`.local-postgres.json` file. It is not committed to Git. Your existing
+`.env` file is not overwritten; the launcher supplies the project database
+connection settings only to the Streamlit process.
 
-To completely reset the bundled project database and restore the repository
-backup from scratch (this deletes changes made inside the project container):
+To stop the app, press `Ctrl+C`. PostgreSQL remains installed as a Windows
+service and starts automatically with Windows. Run `py project.py run` again
+to reopen the app.
 
-```powershell
-docker compose down -v
-py project.py run
-```
-
-The original local `astronomy_db` database is never used or modified by this
-Docker workflow. The container uses fixed, local-only school-project
-credentials; the database port is bound to localhost.
-
-### Creating or updating the bundled backup
-
-On the computer that has the original PostgreSQL database:
+To export the database from a configured PostgreSQL server, run:
 
 ```powershell
 py project.py export
-Copy-Item .\\exports\\astronomy_db_YYYYMMDD_HHMMSS.dump .\\database\\astronomy_db.dump
-git add database/astronomy_db.dump
-git commit -m "Include complete astronomy database backup"
-git push
 ```
 
-Replace the timestamped filename with the actual backup filename. The dump
-contains the existing account table and password hashes, so include it only
-when the course repository is intended for the class and its access is
-appropriate. The tracked reference images are already included. User-uploaded
-images are files outside PostgreSQL and must be copied into their matching
-repository paths if those image records need to display.
+The export creates a full custom-format backup plus `schema.sql` and
+`insertion.sql` under `exports/`. Copy the intended full backup to
+`database/astronomy_db.dump` when deliberately updating the bundled project
+database. The dump includes the existing account table and password hashes,
+so keep the repository access appropriate for those records.
 
-The separate `exports/schema.sql` and `exports/insertion.sql` are useful
-submission artifacts, but the one-command runtime restores the custom-format
-`.dump` file because it preserves PostgreSQL data types, constraints, indexes,
-sequences, and records together.
+The tracked reference images are included in the repository. User-uploaded
+images are files outside PostgreSQL and must also be copied into their matching
+repository paths if those image records need to display.
 
 ## Synthetic database population
 
