@@ -33,9 +33,6 @@ def _show_query_table(frame, key, table_for_row):
         target = table_for_row(frame.iloc[row_index], frame.columns[column_index])
         if target:
             table, keys = target
-            for state_key in list(st.session_state):
-                if state_key.startswith("_handled_table_selection_"):
-                    st.session_state.pop(state_key, None)
             st.session_state["detail"] = (table, keys)
             if table == "star":
                 st.session_state["selected_star_id"] = keys[0]
