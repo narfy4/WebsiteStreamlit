@@ -14,7 +14,7 @@ SERVICE_NAME = "AstronomyPostgreSQL18"
 
 def main() -> int:
     if os.name != "nt":
-        print("The run script currently supports Windows.")
+        print("The project launcher currently supports Windows.")
         return 1
 
     if not STATE_FILE.is_file():
