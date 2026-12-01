@@ -6,6 +6,7 @@ import streamlit as st
 
 from astronomy.db import get_connection, table_counts, TABLE_LABELS
 from astronomy.auth import current_user, render_auth_page
+from astronomy.queries import render_database_queries
 from astronomy.views import (
     render_browser,
     render_star_detail,
@@ -103,6 +104,9 @@ try:
                 st.session_state["table_override"] = "image"
                 st.query_params["page"] = "Stars DB"
                 st.rerun()
+
+        elif page == "Database Queries":
+            render_database_queries(conn)
 
         elif page == "Stars DB":
             render_browser(conn)
