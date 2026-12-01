@@ -33,7 +33,7 @@ def _show_image(path, caption=None):
     if not path or not path.exists():
         st.caption("Image file is not present in the local datasets directory.")
         return
-    if path.suffix.lower() in (".fits",".fit"):
+    if path.suffix.lower() in (".fits",".fit",".fts"):
         try:
             import numpy as np
             from astropy.io import fits
