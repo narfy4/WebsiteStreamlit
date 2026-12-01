@@ -87,9 +87,12 @@ def render_browser(conn):
             key_rows.append((label,vals))
         chosen=st.selectbox("Record",range(len(key_rows)),format_func=lambda i:key_rows[i][0])
         if st.button("Open Details",type="primary"):
-            st.session_state["detail"]=(table,key_rows[chosen][1])
-            st.session_state["page_override"]="Star Details" if table=="star" else "Browse Database"
-            if table!="star": st.session_state["generic_detail"]=True
+            if table=="star":
+                st.session_state["selected_star_id"]=key_rows[chosen][1][0]
+                st.query_params["page"]="Star+Details"
+            else:
+                st.session_state["detail"]=(table,key_rows[chosen][1])
+                st.session_state["generic_detail"]=True
             st.rerun()
     else: st.info("No records match the current search.")
     if st.session_state.pop("generic_detail",False):
@@ -99,30 +102,90 @@ def render_browser(conn):
 def render_generic_detail(conn,table,key_values):
     record=fetch_record(conn,table,key_values)
     if not record:
-        st.error("Record not found."); return
+        st.error("Record not found.")
+        return
+
     st.divider()
     st.subheader(f"{TABLE_LABELS.get(table,table)} — Record Details")
     st.dataframe(pd.DataFrame([record]),use_container_width=True,hide_index=True)
+
     outgoing,incoming=related_records(conn,table,record)
     if outgoing:
         st.markdown("#### References")
         for target,col,value,source_col in outgoing:
             with conn.cursor() as cur:
-                cur.execute(sql.SQL("SELECT * FROM {} WHERE {}=%s LIMIT 1").format(sql.Identifier(target),sql.Identifier(col)),(value,))
+                cur.execute(
+                    sql.SQL("SELECT * FROM {} WHERE {}=%s LIMIT 1").format(
+                        sql.Identifier(target),sql.Identifier(col)
+                    ),
+                    (value,)
+                )
                 row=cur.fetchone()
-                if row:
-                    names=[d.name for d in cur.description]
-                    item=dict(zip(names,row))
-                    title=next((str(item[x]) for x in ("name","designation","class_code","abbreviation","model_name") if item.get(x) is not None),str(value))
-                    st.write(f"**{_label(source_col)}:** {TABLE_LABELS.get(target,target)} — {title}")
+                names=[d.name for d in cur.description] if row else []
+            if row:
+                item=dict(zip(names,row))
+                title=next(
+                    (str(item[x]) for x in ("name","designation","class_code","abbreviation","model_name")
+                     if item.get(x) is not None),
+                    str(value)
+                )
+                target_keys=get_keys(conn,target)
+                target_values=[item[k] for k in target_keys]
+                if target=="star":
+                    if st.button(f"Open Star: {title}",key=f"out_{table}_{source_col}_{value}"):
+                        st.session_state["selected_star_id"]=target_values[0]
+                        st.query_params["page"]="Star+Details"
+                        st.rerun()
+                elif st.button(
+                    f"Open {TABLE_LABELS.get(target,target)}: {title}",
+                    key=f"out_{table}_{source_col}_{value}"
+                ):
+                    st.session_state["detail"]=(target,target_values)
+                    st.session_state["generic_detail"]=True
+                    st.rerun()
+
     for source,col,value,_ in incoming:
         with conn.cursor() as cur:
-            cur.execute(sql.SQL("SELECT * FROM {} WHERE {}=%s LIMIT 100").format(sql.Identifier(source),sql.Identifier(col)),(value,))
+            cur.execute(
+                sql.SQL("SELECT * FROM {} WHERE {}=%s LIMIT 100").format(
+                    sql.Identifier(source),sql.Identifier(col)
+                ),
+                (value,)
+            )
             rows=cur.fetchall()
             names=[d.name for d in cur.description]
         if rows:
             st.markdown(f"#### Related {TABLE_LABELS.get(source,source)}")
-            st.dataframe(pd.DataFrame(rows,columns=names),use_container_width=True,hide_index=True)
+            frame=pd.DataFrame(rows,columns=names)
+            st.dataframe(frame,use_container_width=True,hide_index=True)
+            source_keys=get_keys(conn,source)
+            choices=[]
+            for _,row in frame.iterrows():
+                vals=[row[k] for k in source_keys]
+                label=next(
+                    (str(row[x]) for x in ("name","designation","class_code","abbreviation","model_name")
+                     if x in row.index and pd.notna(row[x])),
+                    " / ".join(map(str,vals))
+                )
+                choices.append((label,vals))
+            if choices:
+                selected=st.selectbox(
+                    f"Open related {TABLE_LABELS.get(source,source)} record",
+                    range(len(choices)),
+                    format_func=lambda i:choices[i][0],
+                    key=f"incoming_select_{table}_{source}_{col}"
+                )
+                if st.button(
+                    f"Open Related {TABLE_LABELS.get(source,source)}",
+                    key=f"incoming_open_{table}_{source}_{col}"
+                ):
+                    if source=="star":
+                        st.session_state["selected_star_id"]=choices[selected][1][0]
+                        st.query_params["page"]="Star+Details"
+                    else:
+                        st.session_state["detail"]=(source,choices[selected][1])
+                        st.session_state["generic_detail"]=True
+                    st.rerun()
 
 def render_star_detail(conn):
     st.title("Star Details")
@@ -138,7 +201,9 @@ def render_star_detail(conn):
         stars=cur.fetchall()
     if not stars:
         st.info("No matching stars found."); return
-    chosen=st.selectbox("Select Star",stars,format_func=lambda r:f"{r[1] or 'Unnamed Star'} (HYG {r[2]}) — ID {r[0]}")
+    requested_star_id=st.session_state.pop("selected_star_id",None)
+    default_index=next((i for i,row in enumerate(stars) if row[0]==requested_star_id),0)
+    chosen=st.selectbox("Select Star",stars,index=default_index,format_func=lambda r:f"{r[1] or 'Unnamed Star'} (HYG {r[2]}) — ID {r[0]}")
     star=fetch_record(conn,"star",[chosen[0]])
     if not star: return
     st.header(star.get("name") or "Unnamed Star")
