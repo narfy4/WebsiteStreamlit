@@ -270,7 +270,20 @@ def render_generic_detail(conn,table,key_values):
             match_columns=[d.name for d in cur.description]
         st.markdown(f"#### Identification Results ({len(image_matches)})")
         if image_matches:
-            st.dataframe(pd.DataFrame(image_matches,columns=match_columns),use_container_width=True,hide_index=True)
+            identification_frame = pd.DataFrame(image_matches, columns=match_columns)
+            identification_event = st.dataframe(
+                identification_frame,
+                use_container_width=True,
+                hide_index=True,
+                on_select="rerun",
+                selection_mode="single-cell",
+                key=f"image_identifications_{record.get('image_id')}",
+            )
+            selected_match = _selected_cell(identification_event)
+            if selected_match is not None:
+                selected_star_id = identification_frame.iloc[selected_match[0]].get("star_id")
+                if selected_star_id is not None:
+                    _open_record("star", [selected_star_id])
         else:
             st.info("No identification results have been saved for this image.")
 
@@ -488,7 +501,8 @@ def render_star_detail(conn):
         st.info("No star system is currently associated with this star.")
     st.markdown("</div>",unsafe_allow_html=True)
     with conn.cursor() as cur:
-        cur.execute("""SELECT sc.designation,c.name FROM starcatalog sc JOIN catalog c USING(catalog_id)
+        cur.execute("""SELECT sc.catalog_id,sc.designation,c.name FROM starcatalog sc
+                       JOIN catalog c USING(catalog_id)
                        WHERE sc.star_id=%s ORDER BY c.name,sc.designation""",(star["star_id"],))
         cats=cur.fetchall()
         cur.execute("SELECT * FROM planet WHERE star_id=%s ORDER BY planet_letter",(star["star_id"],))
@@ -498,11 +512,20 @@ def render_star_detail(conn):
         images=cur.fetchall(); icols=[d.name for d in cur.description]
     st.subheader("Catalog Designations")
     if cats:
-        st.dataframe(
-            pd.DataFrame(cats,columns=["Designation","Catalog"]),
+        catalog_frame = pd.DataFrame(
+            [{"Catalog": row[2], "Designation": row[1]} for row in cats]
+        )
+        catalog_event = st.dataframe(
+            catalog_frame,
             hide_index=True,
             use_container_width=True,
+            on_select="rerun",
+            selection_mode="single-cell",
+            key=f"star_catalogs_{star['star_id']}",
         )
+        selected_catalog = _selected_cell(catalog_event)
+        if selected_catalog is not None:
+            _open_record("catalog", [cats[selected_catalog[0]][0]])
     else:
         st.info("No additional catalog designations are available.")
 
