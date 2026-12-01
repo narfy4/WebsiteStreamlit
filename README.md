@@ -52,8 +52,19 @@ Original CSS assets are reused where possible.
 
 ## Setup (Windows PowerShell)
 
-1. Keep the project's `datasets` directory inside this project folder. It should
-   contain `datasets/star_images/` and `datasets/uploaded_star_images/`.
+1. Copy the reference and prior-upload image files from your original local Flask
+   project so existing image records continue to resolve. From the
+   `WebsiteStreamlit` folder in PowerShell:
+
+   ```powershell
+   Copy-Item ..\Website\datasets\star_images .\datasets\star_images -Recurse -Force
+   New-Item -ItemType Directory -Force .\datasets\uploaded_star_images | Out-Null
+   Copy-Item ..\Website\datasets\uploaded_star_images\* .\datasets\uploaded_star_images\ -Force
+   ```
+
+   Uploaded files remain local and are ignored by Git; do not commit private
+   user uploads. The reference `star_images` directory can be committed if you
+   want those assets included in the Streamlit repository.
 2. Create and activate a virtual environment:
 
    ```powershell
