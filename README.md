@@ -6,15 +6,20 @@ It does not create, migrate, or delete database tables.
 
 ## Preserved astronomy backend
 
-The original `ml/` package is copied byte-for-byte from the Flask repository:
+The original `ml/` algorithms and development tools are preserved:
 
 - `ml/detect_stars.py`: original background estimation, Gaussian matched-filter,
   local-peak detection, hot-pixel rejection, centroiding, and flux measurement.
 - `ml/match_stars.py`: original geometric pair-matching plate solver, iterative
   refinement, selected-star anchor constraint, and confidence calculations.
+  Only a PostgreSQL catalog-loading option was added; the matching algorithm
+  itself is unchanged.
 - `ml/fits_identification.py`: original FITS/WCS identification implementation.
-- `ml/render_sky.py`: synthetic sky-image and ground-truth generator.
-- `ml/evaluate_detector.py` and `ml/evaluate_matcher.py`: original evaluation tools.
+- `ml/render_sky.py`: original synthetic sky-image and ground-truth generator,
+  with an added PostgreSQL catalog-loading option.
+- `ml/evaluate_detector.py` and `ml/evaluate_matcher.py`: original evaluation
+  tools; the matcher evaluator also accepts the PostgreSQL catalog option.
+- `ml/postgres_catalog.py`: database adapter for the original development tools.
 
 `astronomy/identification.py` is the Streamlit/PostgreSQL adapter for the original
 Flask `app/identification.py` workflow. It retains the original image-size limit,
