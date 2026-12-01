@@ -10,8 +10,8 @@ On Windows, run `py setup.py` once to create the Python environment, install
 the required dependencies, install the separate native PostgreSQL service,
 create the project's local `astronomy_db` database, and restore this backup.
 
-After setup, run `py run.py` whenever you want to launch the Streamlit
-application. The run script starts the existing project PostgreSQL service and
+After setup, run `py project.py` whenever you want to launch the Streamlit
+application. The project.py launcher starts the existing project PostgreSQL service and
 then starts Streamlit; it does not reinstall dependencies or restore the
 database.
 
