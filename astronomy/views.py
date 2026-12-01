@@ -163,10 +163,8 @@ def _click_hint():
 def _open_record(table, key_values):
     """Navigate directly to the selected database record."""
     key_values = [to_python_value(value) for value in key_values]
-    # A previous dataframe selection must not fire again after returning.
-    for state_key in list(st.session_state):
-        if state_key.startswith("_handled_table_selection_"):
-            st.session_state.pop(state_key, None)
+    # Keep selection fingerprints so old dataframe selections cannot fire again
+    # when the user returns to the source page.
     if table == "star":
         st.session_state["selected_star_id"] = key_values[0]
         st.query_params["page"] = "Star Details"
