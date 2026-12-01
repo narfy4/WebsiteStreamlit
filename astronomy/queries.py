@@ -1,0 +1,141 @@
+from __future__ import annotations
+
+import pandas as pd
+import streamlit as st
+
+
+def _options(conn, query, params=(), all_label="All"):
+    with conn.cursor() as cur:
+        cur.execute(query, params)
+        values = [row[0] for row in cur.fetchall() if row[0] is not None]
+    return [all_label] + values
+
+
+def _run_query(conn, query, params=()):
+    with conn.cursor() as cur:
+        cur.execute(query, params)
+        rows = cur.fetchall()
+        columns = [item.name for item in cur.description]
+    return pd.DataFrame(rows, columns=columns)
+
+
+def render_database_queries(conn):
+    """Five user-triggered SQL interactions using JOIN and/or GROUP BY."""
+    st.title("Database Queries")
+    st.write(
+        "Explore related astronomy records using five database queries. "
+        "Each Run button executes a PostgreSQL query containing a JOIN or GROUP BY."
+    )
+
+    tabs = st.tabs([
+        "Stars by Constellation",
+        "Star Systems",
+        "Planets",
+        "Observations",
+        "Catalog Coverage",
+    ])
+
+    with tabs[0]:
+        st.subheader("Stars by Constellation")
+        constellations = _options(
+            conn, "SELECT name FROM constellation ORDER BY name"
+        )
+        selected = st.selectbox("Constellation", constellations, key="query_constellation")
+        if st.button("Run Constellation Query", key="run_constellation", type="primary"):
+            query = """
+                SELECT s.star_id, s.name AS star_name, c.name AS constellation,
+                       s.apparent_magnitude, s.distance, s.temperature
+                FROM star AS s
+                JOIN constellation AS c
+                  ON s.constellation_abbreviation = c.abbreviation
+                WHERE (%s = 'All' OR c.name = %s)
+                ORDER BY c.name, s.apparent_magnitude NULLS LAST, s.name
+                LIMIT 5000
+            """
+            frame = _run_query(conn, query, (selected, selected))
+            st.caption(f"{len(frame):,} matching stars")
+            st.dataframe(frame, use_container_width=True, hide_index=True)
+
+    with tabs[1]:
+        st.subheader("Stars in Star Systems")
+        systems = _options(
+            conn,
+            "SELECT name FROM starsystem WHERE name IS NOT NULL ORDER BY name"
+        )
+        selected = st.selectbox("Star system", systems, key="query_system")
+        if st.button("Run Star System Query", key="run_system", type="primary"):
+            query = """
+                SELECT ss.system_id, ss.name AS star_system, s.star_id,
+                       s.name AS star_name, s.apparent_magnitude,
+                       s.right_ascension, s.declination
+                FROM starsystem AS ss
+                JOIN star AS s ON s.system_id = ss.system_id
+                WHERE (%s = 'All' OR ss.name = %s)
+                ORDER BY ss.name, s.name
+                LIMIT 5000
+            """
+            frame = _run_query(conn, query, (selected, selected))
+            st.caption(f"{len(frame):,} associated stars")
+            st.dataframe(frame, use_container_width=True, hide_index=True)
+
+    with tabs[2]:
+        st.subheader("Planets and Their Host Stars")
+        hosts = _options(
+            conn,
+            """SELECT DISTINCT s.name
+               FROM star AS s JOIN planet AS p ON p.star_id = s.star_id
+               WHERE s.name IS NOT NULL ORDER BY s.name"""
+        )
+        selected = st.selectbox("Host star", hosts, key="query_host_star")
+        if st.button("Run Planet Query", key="run_planets", type="primary"):
+            query = """
+                SELECT s.name AS host_star, s.star_id,
+                       p.planet_letter, p.mass, p.orbital_period
+                FROM planet AS p
+                JOIN star AS s ON s.star_id = p.star_id
+                WHERE (%s = 'All' OR s.name = %s)
+                ORDER BY s.name, p.planet_letter
+                LIMIT 5000
+            """
+            frame = _run_query(conn, query, (selected, selected))
+            st.caption(f"{len(frame):,} planets")
+            st.dataframe(frame, use_container_width=True, hide_index=True)
+
+    with tabs[3]:
+        st.subheader("Observations, Telescopes, and Observatories")
+        observatories = _options(
+            conn, "SELECT name FROM observatory ORDER BY name"
+        )
+        selected = st.selectbox("Observatory", observatories, key="query_observatory")
+        if st.button("Run Observation Query", key="run_observations", type="primary"):
+            query = """
+                SELECT o.observation_id, o.observation_date, o.filter_band,
+                       t.name AS telescope, ob.name AS observatory,
+                       t.aperture, t.type AS telescope_type
+                FROM observation AS o
+                JOIN telescope AS t ON o.telescope_id = t.telescope_id
+                JOIN observatory AS ob ON t.observatory_id = ob.observatory_id
+                WHERE (%s = 'All' OR ob.name = %s)
+                ORDER BY o.observation_date DESC
+                LIMIT 5000
+            """
+            frame = _run_query(conn, query, (selected, selected))
+            st.caption(f"{len(frame):,} observations")
+            st.dataframe(frame, use_container_width=True, hide_index=True)
+
+    with tabs[4]:
+        st.subheader("Catalog Coverage")
+        st.write("Compare the number of star designations recorded in each catalog.")
+        if st.button("Run Catalog Coverage Query", key="run_catalog_coverage", type="primary"):
+            query = """
+                SELECT c.catalog_id, c.name AS catalog,
+                       c.release_year, COUNT(sc.star_id) AS total_star_entries,
+                       COUNT(DISTINCT sc.star_id) AS distinct_stars
+                FROM catalog AS c
+                LEFT JOIN starcatalog AS sc ON sc.catalog_id = c.catalog_id
+                GROUP BY c.catalog_id, c.name, c.release_year
+                ORDER BY total_star_entries DESC, c.name
+            """
+            frame = _run_query(conn, query)
+            st.caption(f"{len(frame):,} catalogs")
+            st.dataframe(frame, use_container_width=True, hide_index=True)
