@@ -42,6 +42,24 @@ selected-star verification, model-version records, per-star confidence values,
 image solution metadata, and prior-upload radial-profile comparisons. Only the
 database access and UI integration have been adapted to Psycopg2 and Streamlit.
 
+## Assignment query interactions
+
+The **Database Queries** navigation page provides five separate user-triggered
+PostgreSQL interactions. Each Run button executes a query containing a SQL
+`JOIN`, `LEFT JOIN`, or `GROUP BY`:
+
+1. Stars by constellation — joins `star` and `constellation`.
+2. Stars in star systems — joins `starsystem` and `star`.
+3. Planets and host stars — joins `planet` and `star`.
+4. Observations by observatory — joins `observation`, `telescope`, and
+   `observatory`.
+5. Catalog coverage — left-joins `catalog` and `starcatalog`, then groups
+   results to count entries and distinct stars per catalog.
+
+Each interaction includes a user-selectable filter where applicable and displays
+the returned records in a results table. These are read-only queries; they do
+not modify the database.
+
 ## User accounts
 
 The Streamlit frontend includes account registration, sign-in, and sign-out
