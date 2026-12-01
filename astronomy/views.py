@@ -192,7 +192,52 @@ def render_generic_detail(conn,table,key_values):
 
     st.divider()
     st.subheader(f"{TABLE_LABELS.get(table,table)} — Record Details")
-    st.dataframe(pd.DataFrame([record]),use_container_width=True,hide_index=True)
+
+    # Match the Flask detail page: show readable labels for foreign-key
+    # fields while retaining the original raw values in the database.
+    detail_values = dict(record)
+    for source_table, source_column, target_table, target_column in get_foreign_keys(conn, table):
+        raw_value = record.get(source_column)
+        if raw_value is None:
+            detail_values[source_column] = "Unknown"
+            continue
+        with conn.cursor() as cur:
+            cur.execute(
+                sql.SQL("SELECT * FROM {} WHERE {}=%s LIMIT 1").format(
+                    sql.Identifier(target_table), sql.Identifier(target_column)
+                ),
+                (raw_value,),
+            )
+            target_row = cur.fetchone()
+            target_columns = [d.name for d in cur.description] if target_row else []
+        if target_row:
+            target_record = dict(zip(target_columns, target_row))
+            label_field = next(
+                (field for field in (
+                    "name", "designation", "planet_letter", "abbreviation",
+                    "class_code", "model_name", "file_path", "observation_date"
+                ) if target_record.get(field) is not None),
+                None,
+            )
+            if label_field:
+                label = str(target_record[label_field])
+                if label_field == "planet_letter":
+                    label = f"Planet {label}"
+                elif label_field == "file_path":
+                    label = Path(label).name
+                detail_values[source_column] = label
+            else:
+                detail_values[source_column] = " / ".join(
+                    str(target_record.get(key)) for key in get_keys(conn, target_table)
+                ) or str(raw_value)
+        else:
+            detail_values[source_column] = str(raw_value)
+
+    detail_frame = pd.DataFrame([
+        {"Field": _label(field), "Value": "Unknown" if value is None else str(value)}
+        for field, value in detail_values.items()
+    ])
+    st.dataframe(detail_frame, use_container_width=True, hide_index=True)
     if table=="image":
         st.markdown("#### Image Preview")
         image_path=_image_path(Path(__file__).resolve().parents[1],record.get("file_path"))
