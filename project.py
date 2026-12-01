@@ -83,27 +83,6 @@ try:
                 use_container_width=True,
             )
 
-            st.markdown(
-                '<h2 class="site-section-title">Explore the Database</h2>',
-                unsafe_allow_html=True,
-            )
-
-            a, b, c = st.columns(3)
-
-            if a.button("Browse Stars", use_container_width=True):
-                st.session_state["table_override"] = "star"
-                st.query_params["page"] = "Stars DB"
-                st.rerun()
-
-            if b.button("Browse Planets", use_container_width=True):
-                st.session_state["table_override"] = "planet"
-                st.query_params["page"] = "Stars DB"
-                st.rerun()
-
-            if c.button("View Images", use_container_width=True):
-                st.session_state["table_override"] = "image"
-                st.query_params["page"] = "Stars DB"
-                st.rerun()
 
         elif page == "Database Queries":
             render_database_queries(conn)
