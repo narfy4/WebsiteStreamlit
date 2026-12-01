@@ -1,0 +1,368 @@
+
+/* ========================================
+   F1 PAGE COLOR PALETTE
+======================================== */
+
+:root {
+    --color1: #ffdf6b;
+    --color2: #000000;
+    --color3: #e33737;
+    --color4: #891818;
+    --color5: #ffbc6a;
+
+    --page-bg: #fffaf0;
+    --surface: #ffffff;
+    --text-primary: #292323;
+    --text-secondary: #756b63;
+    --border-color: #e5d9c8;
+    --row-alt: #fff3dc;
+    --row-hover: #ffe5b5;
+}
+
+/* ========================================
+   GENERAL PAGE
+======================================== */
+
+body {
+    background-color: var(--page-bg);
+    color: var(--text-primary);
+}
+
+.caption-heading {
+    text-align: center;
+}
+
+/* ========================================
+   NAVBAR
+======================================== */
+
+.navbar {
+    background: linear-gradient(to bottom, var(--color1), var(--page-bg) );
+}
+
+/* ========================================
+   NAVIGATION
+======================================== */
+
+#navbarSupportedContent {
+    background-color: transparent;
+}
+
+#navbarSupportedContent .nav-item.nav-link {
+    display: block;
+    flex: 1;
+    margin: 0;
+    padding: 8px 16px;
+    background-color: var(--color4);
+    border: 6px solid var(--color2);
+    border-width: 6px 3px;
+    color: white;
+    text-align: center;
+    text-transform: uppercase;
+}
+
+/* First navigation item */
+#navbarSupportedContent > .nav-item.nav-link:first-child {
+    border-left-width: 6px;
+}
+
+/* Active navigation item */
+#navbarSupportedContent .nav-item.nav-link.active {
+    background-color: var(--color1);
+    color: var(--text-primary);
+    font-weight: bold;
+}
+
+/* Navigation hover */
+#navbarSupportedContent .nav-item.nav-link:hover {
+    background-color: var(--color5);
+    color: var(--text-primary);
+}
+
+/* ========================================
+   CONTENT SURFACES
+======================================== */
+
+.page-body {
+    background-color: var(--surface);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+}
+
+.card-header,
+.card-footer {
+    background-color: var(--surface);
+    border-color: var(--border-color);
+}
+
+.card-body {
+    background-color: var(--surface);
+}
+
+/* ========================================
+   TYPOGRAPHY
+======================================== */
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+    color: var(--text-primary);
+}
+
+p {
+    color: var(--text-secondary);
+}
+
+.filters label {
+    display: block;
+    margin-bottom: 7px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-primary);
+    white-space: nowrap;
+}
+
+/* ========================================
+   BUTTONS
+======================================== */
+
+.btn-primary {
+    background-color: var(--color4);
+    border-color: var(--color4);
+    color: white;
+}
+
+.btn-primary:hover,
+.btn-primary:focus {
+    background-color: var(--color5);
+    border-color: var(--color5);
+    color: var(--text-primary);
+}
+
+.btn-success {
+    background-color: #5b783d;
+    border-color: #5b783d;
+}
+
+.btn-danger {
+    background-color: var(--color3);
+    border-color: var(--color3);
+}
+
+.btn-warning {
+    background-color: var(--color1);
+    border-color: var(--color1);
+    color: var(--text-primary);
+}
+
+/* ========================================
+   TABLE DROPDOWN
+======================================== */
+
+.table-header .dropdown {
+    float: right;
+}
+
+.table-menu {
+    background-color: var(--color4);
+    color: white;
+    border-color: var(--color4);
+}
+
+.table-menu:hover,
+.table-menu:focus {
+    background-color: var(--color5);
+    color: var(--text-primary);
+}
+
+/* ========================================
+   F1 TABLE
+======================================== */
+
+.card-body.f1-table {
+    margin: 0;
+    padding: 0;
+}
+
+.card-body.f1-table table {
+    margin-bottom: 0;
+}
+
+.f1-table .table {
+    background-color: var(--surface);
+    color: var(--text-primary);
+}
+
+.f1-table .table thead th {
+    background-color: var(--color4);
+    color: white;
+    border-color: var(--color2);
+}
+
+.f1-table .table tbody tr:nth-child(even) {
+    background-color: var(--row-alt);
+}
+
+.f1-table .table tbody tr:hover {
+    background-color: var(--row-hover);
+    color: var(--text-primary);
+}
+
+/* ========================================
+   FILTERS
+======================================== */
+
+.filters .collapse {
+    margin-top: 10px;
+}
+
+.filters .card-body {
+    padding: 20px 25px;
+}
+
+.filters .form-group {
+    padding: 10px;
+    margin-bottom: 10px;
+}
+
+.filters .form-control {
+    display: block;
+    width: 100%;
+    height: 42px;
+    padding: 8px 12px;
+    font-family: inherit;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--text-primary);
+    background-color: var(--surface);
+    border: 1px solid var(--border-color);
+    border-radius: 5px;
+    box-shadow: none;
+}
+
+.filters select.form-control {
+    cursor: pointer;
+    appearance: auto;
+}
+
+.filters .form-control:focus {
+    color: var(--text-primary);
+    background-color: var(--surface);
+    border-color: var(--color4);
+    outline: 0;
+    box-shadow: 0 0 0 3px rgba(137, 24, 24, 0.15);
+}
+
+/* ========================================
+   SORTING CONTROLS
+======================================== */
+
+.filters .column1,
+.filters .column2 {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: flex-end;
+    gap: 15px;
+}
+
+.filters .sorting-control {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+.filters .sorting-control .form-control {
+    width: 100%;
+}
+
+.filters #sortDirection1,
+.filters #sortDirection2 {
+    margin-top: 8px;
+}
+
+.sort-span p {
+    text-align: center;
+    padding-top: 30px;
+}
+
+/* ========================================
+   FILTER BUTTONS
+======================================== */
+
+.filter-row3 {
+    margin: 0;
+    display: flex;
+    justify-content: flex-start;
+}
+
+.per-page {
+    padding-left: 0;
+    margin-left: -15px;
+}
+
+.filter-buttons .form-group {
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+    margin: 10px;
+}
+
+/* ========================================
+   NERDMODE
+======================================== */
+
+.form-group.imnurd {
+    display: flex;
+    justify-content: flex-end;
+}
+
+/* ========================================
+   PAGINATION
+======================================== */
+
+.pagination {
+    float: left;
+}
+
+.pagination .page-item.active span.page-link {
+    cursor: default !important;
+    pointer-events: none;
+}
+
+.pagination .page-link {
+    color: var(--color4);
+    background-color: var(--surface);
+    border-color: var(--border-color);
+}
+
+.pagination .page-item.active .page-link {
+    color: white;
+    background-color: var(--color4);
+    border-color: var(--color4);
+}
+
+/* ========================================
+   TABLE FOOTER
+======================================== */
+
+.results {
+    text-align: center;
+    padding-top: 5px;
+}
+
+.page-jumper {
+    float: right;
+    padding-top: 5px;
+}
+
+.page-jumper form {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.page-jumper input[type="number"] {
+    width: 60px;
+}
